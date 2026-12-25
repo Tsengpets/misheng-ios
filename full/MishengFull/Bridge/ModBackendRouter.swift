@@ -136,6 +136,8 @@ final class ModBackendRouter: @unchecked Sendable {
     private let lock = NSLock()
     private var downloadRecords: [String: ModDownloadRecord] = [:]
     private var fileTargets: [String: LocalProxyServer.Target] = [:]
+    /// 歌单曲目 compositeID → LocalBackend 注册 token 缓存（懒注册后复用，避免重复搜索）。
+    private var playlistTokens: [String: String] = [:]
 
     private let playlistStore = ModBackendPlaylistStore()
 
@@ -353,11 +355,15 @@ final class ModBackendRouter: @unchecked Sendable {
             ])
         }
 
-        let token = id.isEmpty ? rawID : id
-        guard !token.isEmpty else {
+        let initialToken = id.isEmpty ? rawID : id
+        guard !initialToken.isEmpty else {
             throw ModBackendError.message("缺少歌曲信息")
         }
         try await ensureBackendStarted()
+
+        // 搜索得到的曲目已是 LocalBackend 注册 token；歌单曲目 compositeID 未注册，按 raw 懒注册。
+        let effectiveSource = source.isEmpty ? rawSource : source
+        let token = try await ensureRegisteredToken(token: initialToken, raw: raw, source: effectiveSource)
 
         let stream = try await LocalBackend.shared.resolve(token: token, quality: quality)
         let proxyURL = LocalBackend.shared.streamURL(for: token)?.absoluteString ?? stream.url.absoluteString
@@ -368,6 +374,82 @@ final class ModBackendRouter: @unchecked Sendable {
             "ext": stream.ext,
             "source": source,
         ])
+    }
+
+    // MARK: - 歌单曲目懒注册
+
+    /// 把请求里的歌曲 ID 解析成 LocalBackend 可用的注册 token。
+    /// - 已在 LocalBackend 注册（搜索/之前的懒注册）→ 直接返回；
+    /// - 歌单 compositeID：QQ 且有 qqMid 时用 registerQQTrack；其余音源用「标题 歌手」搜索 +
+    ///   TrackMatcher 严格匹配（歌名相等 + 歌手交集 + 时长容差，无歌手不兜底）后取其 token；
+    /// - 匹配失败抛出明确的「未找到匹配音源」错误，而不是泛化未知错误。
+    private func ensureRegisteredToken(token: String, raw: [String: Any], source: String) async throws -> String {
+        if LocalBackend.shared.info(for: token) != nil { return token }
+
+        lock.lock()
+        let cached = playlistTokens[token]
+        lock.unlock()
+        if let cached, LocalBackend.shared.info(for: cached) != nil { return cached }
+
+        let title = Self.string(raw["Name"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let artists = Self.string(raw["Artist"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let album = Self.string(raw["Album"])
+        let cover = Self.string(raw["Cover"])
+        let durationSec = Self.intValue(raw["Duration"])
+        let durationMs = durationSec > 0 ? durationSec * 1000 : 0
+        let qqMid = Self.string(raw["qqMid"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let src = source.isEmpty ? Self.string(raw["Source"]).lowercased() : source.lowercased()
+
+        guard !title.isEmpty else {
+            throw ModBackendError.message("未找到匹配音源（歌单曲目缺少标题）")
+        }
+
+        // 1) QQ 且带 songmid：直接按 mid 注册（最可靠，不依赖搜索）。
+        if src == "qq", !qqMid.isEmpty {
+            let track = LocalBackend.shared.registerQQTrack(qqMid: qqMid, title: title, artists: artists,
+                                                             album: album, durationMs: durationMs, coverURL: cover)
+            cacheToken(track.token, for: token)
+            return track.token
+        }
+
+        // 2) 其余音源：搜索「标题 歌手」并严格匹配。
+        guard let client = ModSource.toClient[src] else {
+            throw ModBackendError.message("未找到匹配音源（当前不支持音源：\(src)）")
+        }
+        let identity = TrackIdentity(title: title, artistsText: artists, album: album,
+                                     durationMs: durationMs, qqMid: qqMid, coverURL: cover)
+        var keywords: [String] = []
+        let withArtist = [title, artists].filter { !$0.isEmpty }.joined(separator: " ")
+        keywords.append(withArtist)
+        if withArtist != title { keywords.append(title) }
+
+        var lastError = ""
+        for keyword in keywords {
+            let outcome = await LocalBackend.shared.search(client: client, keyword: keyword)
+            if let err = outcome.error, !err.isEmpty {
+                lastError = err
+                continue
+            }
+            var best: (track: Track, score: Int)?
+            for candidate in outcome.tracks {
+                guard let score = TrackMatcher.score(title: candidate.songName, artists: candidate.singers, album: candidate.album, durationSeconds: candidate.durationSeconds, target: identity) else { continue }
+                if best == nil || score > best!.score { best = (candidate, score) }
+            }
+            if let chosen = best?.track {
+                cacheToken(chosen.token, for: token)
+                return chosen.token
+            }
+        }
+        if !lastError.isEmpty {
+            throw ModBackendError.message("未找到匹配音源（\(ModSource.toMod[client] ?? src) 搜索失败：\(lastError)）")
+        }
+        throw ModBackendError.message("未找到匹配音源（\(title) - \(artists.isEmpty ? "未知歌手" : artists)）")
+    }
+
+    private func cacheToken(_ resolved: String, for key: String) {
+        lock.lock()
+        playlistTokens[key] = resolved
+        lock.unlock()
     }
 
     private static func mappedQuality(_ quality: String) -> String {
@@ -394,13 +476,14 @@ final class ModBackendRouter: @unchecked Sendable {
         }
 
         let source = Self.string(req["source"]).lowercased()
-        let token = Self.string(raw["ID"]).isEmpty ? Self.string(req["id"]) : Self.string(raw["ID"])
-        guard !token.isEmpty else {
+        let initialToken = Self.string(raw["ID"]).isEmpty ? Self.string(req["id"]) : Self.string(raw["ID"])
+        guard !initialToken.isEmpty else {
             throw ModBackendError.message("缺少歌曲信息")
         }
         try await ensureBackendStarted()
+        let effectiveSource = source.isEmpty ? Self.string(raw["Source"]).lowercased() : source
+        let token = try await ensureRegisteredToken(token: initialToken, raw: raw, source: effectiveSource)
         let text = await LocalBackend.shared.lyric(token: token)
-        _ = source
         return Self.json(200, ["lyric": text.trimmingCharacters(in: .whitespacesAndNewlines)])
     }
 
