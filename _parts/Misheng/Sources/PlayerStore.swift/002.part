@@ -1,0 +1,287 @@
+private func orderedSelectedSourceIDs() -> [String] {
+var selected = sources.map { $0.id }.filter { selectedSourceIDs.contains($0) }
+if selected.isEmpty {
+let defaults = sources.filter { $0.isDefault }.map { $0.id }
+selected = defaults.isEmpty ? Array(selectedSourceIDs) : defaults
+}
+if selected.isEmpty { selected = ["MiguMusicClient"] }
+let order = SourceHealthCenter.shared.priorityOrder()
+return selected.sorted { TrackMatcher.priorityIndex(of: $0, in: order) < TrackMatcher.priorityIndex(of: $1, in: order) }
+}
+func openLocalFiles() {
+searchTask?.cancel()
+searchTask = nil
+resolveTask?.cancel()
+resolveTask = nil
+resolvingTrackToken = nil
+isSearching = false
+activeSourceIDs = []
+searchError = nil
+searchGroups = []
+let list = LocalFileLibrary.shared.allTracks
+tracks = list
+hasSearched = true
+searchStatus = list.isEmpty ? "还没有本地文件，可从文件 App 导入音频" : "本地文件 · 共 \(list.count) 首"
+}
+var displayGroups: [SearchGroup] {
+let groups = searchGroups
+guard !groups.isEmpty else { return [] }
+let tokens = Set(tracks.map { $0.token })
+let total = groups.reduce(0) { $0 + $1.variants.count }
+guard total == tracks.count, groups.allSatisfy({ tokens.contains($0.primary.token) }) else { return [] }
+return groups
+}
+func startSearch() {
+let keyword = query.trimmingCharacters(in: .whitespacesAndNewlines)
+guard !keyword.isEmpty else { return }
+if !isStandalone, baseURL == nil {
+toastMessage("请先在设置中填写正确的服务器地址")
+return
+}
+searchTask?.cancel()
+searchTask = nil
+tracks = []
+searchGroups = []
+hasSearched = true
+searchError = nil
+activeSourceIDs = []
+isSearching = true
+searchStatus = "搜索中…"
+var srcs = orderedSelectedSourceIDs()
+if srcs.isEmpty { srcs = ["MiguMusicClient"] }
+if isStandalone {
+let localSources = srcs
+searchTask = Task { [weak self] in
+guard let self else { return }
+await self.runLocalSearch(keyword: keyword, sourceIDs: localSources)
+}
+return
+}
+guard let base = baseURL else { return }
+let stream = api.search(base: base, keyword: keyword, sources: srcs)
+searchTask = Task { [weak self] in
+guard let self else { return }
+do {
+for try await event in stream {
+if Task.isCancelled { break }
+self.handle(event)
+}
+} catch {
+if !Task.isCancelled {
+self.searchError = Self.describe(error)
+}
+}
+if !Task.isCancelled {
+self.isSearching = false
+self.activeSourceIDs = []
+self.rebuildSearchGroups()
+if self.tracks.isEmpty {
+self.searchStatus = ""
+} else {
+self.searchStatus = self.searchGroups.count < self.tracks.count ? "共 \(self.tracks.count) 首 · \(self.searchGroups.count) 行（同名同歌手已合并）" : "共 \(self.tracks.count) 首"
+}
+}
+}
+private func rebuildSearchGroups() {
+searchGroups = SearchGrouper.group(tracks, sourcePriority: SourceHealthCenter.shared.priorityOrder())
+}
+private func runLocalSearch(keyword: String, sourceIDs: [String]) async {
+activeSourceIDs = Set(sourceIDs)
+var firstError: String?
+await withTaskGroup(of: (LocalSearchOutcome, Int).self) { group in
+for src in sourceIDs {
+group.addTask {
+let started = Date()
+let outcome = await LocalBackend.shared.search(client: src, keyword: keyword)
+let ms = Int(Date().timeIntervalSince(started) * 1000)
+return (outcome, ms)
+}
+}
+for await (outcome, ms) in group {
+if Task.isCancelled {
+group.cancelAll()
+break
+}
+activeSourceIDs.remove(outcome.client)
+SourceHealthCenter.shared.recordSearch(source: outcome.client, latencyMs: ms, error: outcome.error)
+if let error = outcome.error, outcome.tracks.isEmpty {
+if firstError == nil { firstError = "\(outcome.label)：\(error)" }
+}
+for track in outcome.tracks {
+tracks.append(track)
+searchStatus = "已找到 \(tracks.count) 首…"
+}
+}
+}
+if Task.isCancelled { return }
+isSearching = false
+activeSourceIDs = []
+rebuildSearchGroups()
+if tracks.isEmpty {
+searchError = firstError
+searchStatus = ""
+} else {
+searchError = nil
+searchStatus = searchGroups.count < tracks.count ? "共 \(tracks.count) 首 · \(searchGroups.count) 行（同名同歌手已合并）" : "共 \(tracks.count) 首"
+}
+}
+func cancelSearch() {
+searchTask?.cancel()
+searchTask = nil
+isSearching = false
+activeSourceIDs = []
+searchGroups = []
+searchStatus = tracks.isEmpty ? "" : "共 \(tracks.count) 首"
+}
+private func currentSourceIDs() -> [String] {
+var srcs = sources.map { $0.id }.filter { selectedSourceIDs.contains($0) }
+if srcs.isEmpty {
+let defaults = sources.filter { $0.isDefault }.map { $0.id }
+srcs = defaults.isEmpty ? Array(selectedSourceIDs) : defaults
+}
+if srcs.isEmpty { srcs = ["MiguMusicClient"] }
+return srcs
+}
+@MainActor
+func importPlaylist(url raw: String) async -> Bool {
+let link = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+if !isStandalone, baseURL == nil {
+playlistImportError = "服务器地址无效"
+return false
+}
+guard !link.isEmpty else {
+playlistImportError = "请先粘贴歌单链接"
+return false
+}
+guard !isImportingPlaylist else { return false }
+isImportingPlaylist = true
+playlistImportError = nil
+defer { isImportingPlaylist = false }
+do {
+let result: PlaylistParseResult
+if isStandalone {
+result = try await LocalBackend.shared.parsePlaylist(url: link)
+} else if let base = baseURL {
+result = try await api.parsePlaylist(base: base, url: link)
+} else {
+playlistImportError = "服务器地址无效"
+return false
+}
+if Task.isCancelled { return false }
+guard !result.tracks.isEmpty else {
+playlistImportError = "歌单中没有可读取的曲目"
+return false
+}
+searchTask?.cancel()
+searchTask = nil
+resolveTask?.cancel()
+resolveTask = nil
+resolvingTrackToken = nil
+searchError = nil
+isSearching = false
+activeSourceIDs = []
+let imported = result.tracks.enumerated().map { index, item in
+Track(playlistItem: item, index: index)
+}
+tracks = imported
+searchGroups = []
+hasSearched = true
+let title = (result.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+let display = title.isEmpty ? "歌单" : "「\(title)」"
+searchStatus = "\(display)共 \(imported.count) 首 · 点歌曲自动匹配音源播放"
+toastMessage("已导入歌单\(display)")
+return true
+} catch {
+if Task.isCancelled { return false }
+playlistImportError = Self.describe(error)
+return false
+}
+}
+private func resolveAndPlay(_ placeholder: Track) {
+if isStandalone {
+if let offline = DownloadStore.shared.offlineTrack(for: placeholder), DownloadStore.shared.localFileURL(for: placeholder) != nil {
+if let idx = tracks.firstIndex(where: { $0.token == placeholder.token }) {
+tracks[idx] = offline
+}
+searchError = nil
+searchStatus = tracks.isEmpty ? "" : "共 \(tracks.count) 首"
+play(offline)
+return
+}
+resolveAndPlayLocal(placeholder)
+return
+}
+guard let base = baseURL else {
+toastMessage("服务器地址无效")
+return
+}
+guard resolveTask == nil else {
+toastMessage("正在匹配上一首，请稍候")
+return
+}
+resolvingTrackToken = placeholder.token
+searchError = nil
+searchStatus = "正在匹配《\(placeholder.songName)》…"
+let keyword = "\(placeholder.songName) \(placeholder.singers)"
+.trimmingCharacters(in: .whitespacesAndNewlines)
+let srcs = orderedSelectedSourceIDs()
+let target = TrackIdentity(track: placeholder)
+resolveTask = Task { [weak self] in
+guard let self else { return }
+defer {
+self.resolveTask = nil
+self.resolvingTrackToken = nil
+}
+var candidates: [Track] = []
+do {
+let stream = self.api.search(base: base, keyword: keyword, sources: srcs)
+for try await event in stream {
+if Task.isCancelled { return }
+if case .result(let candidate) = event {
+candidates.append(candidate)
+}
+}
+} catch {
+if Task.isCancelled { return }
+if candidates.isEmpty {
+self.finishResolveFailure(placeholder: placeholder, message: "匹配《\(placeholder.songName)》失败：\(Self.describe(error))")
+return
+}
+}
+if Task.isCancelled { return }
+do {
+let chosen = try TrackResolver.pickRemote(candidates: candidates, target: target, sourcePriority: SourceHealthCenter.shared.priorityOrder())
+self.finishResolvedPlayback(placeholder: placeholder, chosen: chosen)
+} catch {
+self.finishResolveFailure(placeholder: placeholder, message: Self.describeResolveError(error))
+}
+}
+}
+private func resolveAndPlayLocal(_ placeholder: Track) {
+guard resolveTask == nil else {
+toastMessage("正在匹配上一首，请稍候")
+return
+}
+resolvingTrackToken = placeholder.token
+searchError = nil
+searchStatus = "正在匹配《\(placeholder.songName)》…"
+let target = TrackIdentity(track: placeholder)
+let priority = orderedSelectedSourceIDs()
+let quality = preferredQuality
+resolveTask = Task { [weak self] in
+guard let self else { return }
+defer {
+self.resolveTask = nil
+self.resolvingTrackToken = nil
+}
+do {
+let outcome = try await TrackResolver.resolveLocal(target: target, sourcePriority: priority, quality: quality)
+if Task.isCancelled { return }
+self.finishResolvedPlayback(placeholder: placeholder, chosen: outcome.track)
+} catch {
+if Task.isCancelled { return }
+self.finishResolveFailure(placeholder: placeholder, message: Self.describeResolveError(error))
+}
+}
+}
+private func finishResolvedPlayback(placeholder: Track, chosen: Track) {
