@@ -1,0 +1,178 @@
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(issue.title)
+                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                            .foregroundStyle(Theme.text)
+                        Text(issue.message)
+                            .font(.system(size: 11, weight: .medium, design: .rounded))
+                            .foregroundStyle(Theme.subtext)
+                            .lineLimit(2)
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.05)))
+    }
+
+    // MARK: - 展开曲目管理
+
+    private func trackList(_ playlist: LocalPlaylist) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if playlist.tracks.isEmpty {
+                Text("歌单内暂无曲目。")
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.subtext)
+            } else {
+                ForEach(Array(playlist.tracks.enumerated()), id: \.offset) { index, track in
+                    trackRow(playlist: playlist, track: track, index: index)
+                }
+            }
+        }
+    }
+
+    private func trackRow(playlist: LocalPlaylist, track: LocalPlaylistTrack, index: Int) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(track.title)
+                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                Text("\(track.artists.isEmpty ? "未知艺人" : track.artists) · \(track.sourceShort)")
+                    .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.subtext)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            HStack(spacing: 6) {
+                trackControl(systemImage: "chevron.up", tint: Theme.subtext, disabled: index == 0) {
+                    library.moveTrack(from: index, to: index - 1, inPlaylist: playlist.id)
+                }
+                trackControl(systemImage: "chevron.down", tint: Theme.subtext,
+                             disabled: index == playlist.tracks.count - 1) {
+                    library.moveTrack(from: index, to: index + 1, inPlaylist: playlist.id)
+                }
+                trackControl(systemImage: "arrow.up.to.line", tint: Theme.amber) {
+                    library.moveTrackToTop(key: track.key, inPlaylist: playlist.id)
+                }
+                trackControl(systemImage: "trash", tint: Theme.coral) {
+                    library.removeTrack(key: track.key, fromPlaylist: playlist.id)
+                }
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.05)))
+    }
+
+    private func trackControl(systemImage: String, tint: Color, disabled: Bool = false,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(disabled ? Theme.subtext.opacity(0.4) : tint)
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(Color.white.opacity(0.06)))
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+    }
+
+    // MARK: - 动作
+
+    private func createNewPlaylist() {
+        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else {
+            store.toastMessage("请输入歌单名称")
+            return
+        }
+        _ = library.createPlaylist(name: name)
+        store.toastMessage("已新建歌单「\(name)」")
+        newName = ""
+    }
+
+    private func saveCurrentList() {
+        let name = saveName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalName = name.isEmpty ? "我的歌单" : name
+        let playlist = library.createPlaylist(name: finalName)
+        let tracks = store.tracks.compactMap { library.makeLocalTrack(from: $0, playlistID: playlist.id) }
+        library.upsertPlaylist(id: playlist.id, name: finalName, tracks: tracks)
+        store.toastMessage("已保存 \(tracks.count) 首到歌单「\(finalName)」")
+        saveName = "我的歌单"
+    }
+
+    private func runHealthCheck(_ playlist: LocalPlaylist) {
+        let report = library.healthCheck(playlistID: playlist.id, autoFix: true)
+        reportByID[playlist.id] = report
+        store.toastMessage("已修复 \(report.fixedCount) 项，剩余 \(report.remaining.count) 项")
+    }
+
+    private func downloadPlaylist(_ playlist: LocalPlaylist) {
+        let tracks = playlist.tracks.enumerated().map { Track(localTrack: $0.element, index: $0.offset) }
+        guard !tracks.isEmpty else {
+            store.toastMessage("歌单内暂无曲目可下载")
+            return
+        }
+        guard store.isStandalone else {
+            store.toastMessage("电脑后端模式暂不支持离线下载，请切到独立运行")
+            return
+        }
+        downloads.downloadAll(tracks: tracks, quality: store.preferredQuality)
+        store.toastMessage("已加入下载队列：\(tracks.count) 首")
+    }
+
+    private func commitRename() {
+        guard let target = renameTarget else { return }
+        let newName = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !newName.isEmpty {
+            library.renamePlaylist(id: target.id, to: newName)
+            store.toastMessage("歌单已重命名为「\(newName)」")
+        }
+        renameTarget = nil
+    }
+
+    private func commitDelete() {
+        guard let target = deleteTarget else { return }
+        library.deletePlaylist(id: target.id)
+        if expandedID == target.id {
+            expandedID = nil
+        }
+        reportByID[target.id] = nil
+        store.toastMessage("已删除歌单「\(target.name)」")
+        deleteTarget = nil
+    }
+
+    // MARK: - 复用样式
+
+    private var fieldBackground: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.06))
+    }
+
+    private var fieldBorder: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1)
+    }
+
+    private var renameAlertBinding: Binding<Bool> {
+        Binding(get: { renameTarget != nil }, set: { if !$0 { renameTarget = nil } })
+    }
+
+    private var deleteDialogBinding: Binding<Bool> {
+        Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } })
+    }
+
+    private func errorBar(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12, weight: .semibold, design: .rounded))
+            .foregroundStyle(Color.red.opacity(0.9))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.red.opacity(0.08)))
+    }
+
+    private func infoBar(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12, weight: .semibold, design: .rounded))
+            .foregroundStyle(Theme.subtext)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.05)))
+    }
+}
