@@ -168,7 +168,7 @@ struct SettingsView: View {
             Label("关于", systemImage: "info.circle")
                 .font(.system(size: 13, weight: .bold, design: .rounded))
                 .foregroundStyle(Theme.amber)
-            infoRow("应用", "觅声 for iOS 1.0.1（原生 SwiftUI）")
+            infoRow("应用", "觅声 for iOS 1.0.2（原生 SwiftUI）")
             infoRow("包标识", "top.izuna.misheng")
             infoRow("后端接口", "觅声后端 /api v2（搜索、播放、歌词、封面、音质、自动续播）")
             Text("当前版本聚焦原生搜索播放体验：不含下载管理、歌单导入和 QQ 日推（这些功能依赖 Folia 桌面模组的数据与登录态）。")

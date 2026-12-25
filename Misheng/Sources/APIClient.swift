@@ -92,48 +92,25 @@ final class APIClient {
                     return
                 }
                 do {
-                    var req = try self.request(base, "api/search", query: [
-                        URLQueryItem(name: "q", value: keyword),
-                        URLQueryItem(name: "sources", value: sources.joined(separator: ","))
-                    ])
-                    req.timeoutInterval = 180
-                    req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-                    req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-                    let (bytes, response) = try await self.session.bytes(for: req)
-                    guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-                        throw APIError.badResponse((response as? HTTPURLResponse)?.statusCode ?? 0)
+                    let jobId = try await self.startSearchJob(base: base, keyword: keyword, sources: sources)
+                    var since = 0
+                    var failures = 0
+                    while !Task.isCancelled {
+                        do {
+                            let batch = try await self.pollSearchJob(base: base, jobId: jobId, since: since)
+                            failures = 0
+                            since = batch.nextSeq
+                            for event in batch.events {
+                                continuation.yield(event)
+                            }
+                            if batch.done { break }
+                        } catch {
+                            if Task.isCancelled { break }
+                            failures += 1
+                            if failures >= 5 { throw error }
+                        }
+                        try await Task.sleep(nanoseconds: 350_000_000)
                     }
-                    var event = ""
-                    var dataLines: [String] = []
-                    func flush() {
-                        guard !dataLines.isEmpty else {
-                            event = ""
-                            return
-                        }
-                        let payload = dataLines.joined(separator: "\n")
-                        let name = event.isEmpty ? "message" : event
-                        event = ""
-                        dataLines = []
-                        if let parsed = self.parseEvent(name: name, payload: payload) {
-                            continuation.yield(parsed)
-                        }
-                    }
-                    for try await line in bytes.lines {
-                        if Task.isCancelled { break }
-                        if line.isEmpty {
-                            flush()
-                            continue
-                        }
-                        if line.hasPrefix(":") { continue }
-                        if line.hasPrefix("event:") {
-                            event = String(line.dropFirst(6)).trimmingCharacters(in: .whitespaces)
-                        } else if line.hasPrefix("data:") {
-                            var value = String(line.dropFirst(5))
-                            if value.hasPrefix(" ") { value.removeFirst() }
-                            dataLines.append(value)
-                        }
-                    }
-                    flush()
                     continuation.finish()
                 } catch {
                     if Task.isCancelled {
@@ -147,8 +124,56 @@ final class APIClient {
         }
     }
 
+    private func startSearchJob(base: URL, keyword: String, sources: [String]) async throws -> String {
+        var req = try request(base, "api/search_job")
+        req.httpMethod = "POST"
+        req.timeoutInterval = 30
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: [
+            "q": keyword,
+            "sources": sources
+        ])
+        let d = try await data(req)
+        guard let obj = try JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let jobId = obj["job_id"] as? String, !jobId.isEmpty else {
+            throw APIError.server("搜索任务创建失败")
+        }
+        return jobId
+    }
+
+    private func pollSearchJob(base: URL, jobId: String, since: Int) async throws -> (events: [SearchEvent], nextSeq: Int, done: Bool) {
+        let req = try request(base, "api/search_job/\(jobId)", query: [
+            URLQueryItem(name: "since", value: String(since))
+        ])
+        let d = try await data(req)
+        guard let obj = try JSONSerialization.jsonObject(with: d) as? [String: Any] else {
+            throw APIError.server("搜索返回格式异常")
+        }
+        if let err = obj["error"] as? String, !err.isEmpty {
+            throw APIError.server(err)
+        }
+        var events: [SearchEvent] = []
+        if let rawEvents = obj["events"] as? [[String: Any]] {
+            for raw in rawEvents {
+                let name = (raw["event"] as? String) ?? ""
+                if let payload = raw["data"], JSONSerialization.isValidJSONObject(payload),
+                   let data = try? JSONSerialization.data(withJSONObject: payload),
+                   let parsed = parseEvent(name: name, payloadData: data) {
+                    events.append(parsed)
+                }
+            }
+        }
+        let nextSeq = (obj["next_seq"] as? Int) ?? since
+        let done = (obj["done"] as? Bool) ?? false
+        return (events, nextSeq, done)
+    }
+
     private func parseEvent(name: String, payload: String) -> SearchEvent? {
         guard let data = payload.data(using: .utf8) else { return nil }
+        return parseEvent(name: name, payloadData: data)
+    }
+
+    private func parseEvent(name: String, payloadData data: Data) -> SearchEvent? {
         switch name {
         case "result":
             guard let track = try? decoder.decode(Track.self, from: data), !track.token.isEmpty else { return nil }

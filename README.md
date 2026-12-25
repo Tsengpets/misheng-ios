@@ -5,7 +5,7 @@
 - 应用名：觅声
 - Bundle ID：`top.izuna.misheng`
 - 最低系统：iOS 17.0（iPhone）
-- 版本：1.0.1 (2)
+- 版本：1.0.2 (3)
 - 产物：**未签名 IPA**（`Misheng.ipa`），供 BariStore / LiveContainer 等自签工具签名安装
 
 ## 后端要求
@@ -15,9 +15,9 @@
 - iPhone 与电脑连接同一 Wi-Fi；App 设置页默认服务器地址为 `http://192.168.1.8:5000`，可改成电脑当前的局域网 IP 或本机域名 / Tunnel 的 HTTPS 地址。
 - 电脑关机、休眠或手机离开同一 Wi-Fi 后无法播放。
 
-## 功能范围（v1.0.1）
+## 功能范围（v1.0.2）
 
-- 搜索：调用 `/api/search`（SSE），按音源实时流式返回结果
+- 搜索：调用 `/api/search_job` 创建任务并每 350ms 轮询增量结果，兼容会缓冲 SSE 的 Wi-Fi 代理/路由器，同时保留每音源实时进度
 - 音源开关：咪咕 / 网易云 / 酷我 / QQ（`/api/sources`）
 - 播放：AVPlayer 直连 `/api/stream/<token>`，支持拖动进度、自动下一首、缓冲状态
 - 后台播放：`UIBackgroundModes=audio`，锁屏 / 控制中心媒体控制（播放、暂停、上一首、下一首、进度）
@@ -70,7 +70,7 @@ Misheng/
   Sources/
     App.swift                 # @main
     Models.swift              # Track / SourceInfo / QualityResult
-    APIClient.swift           # REST + SSE 解析
+    APIClient.swift           # REST + 搜索任务轮询解析
     PlayerStore.swift         # 搜索、播放、歌词、Now Playing、音质
     Lyrics.swift              # LRC 解析
     Theme.swift               # Folia 暖色玻璃拟态样式
