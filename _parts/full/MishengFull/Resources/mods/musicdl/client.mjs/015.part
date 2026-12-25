@@ -1,0 +1,185 @@
+        const firstWithCover = entries.find((entry) => entry.song.album && entry.song.album.coverUrl) || entries[0];
+        await new Promise((resolve, reject) => {
+            const tx = db.transaction(['playlists', 'entries'], 'readwrite');
+            const playlistStore = tx.objectStore('playlists');
+            const entryStore = tx.objectStore('entries');
+            const read = playlistStore.getAll();
+            read.onerror = () => reject(read.error || new Error('读取 Folia 歌单失败'));
+            read.onsuccess = () => {
+                try {
+                    const existing = Array.isArray(read.result) ? read.result : [];
+                    const maxRank = existing.reduce((most, row) => Math.max(most, Number(row && row.rank) || 0), -1);
+                    const row = {
+                        id: playlistId,
+                        name,
+                        createdAt: now,
+                        updatedAt: now,
+                        rank: maxRank + 1,
+                        entryCount: entries.length,
+                        ...(firstWithCover.song.album && firstWithCover.song.album.coverUrl
+                            ? { coverUrl: firstWithCover.song.album.coverUrl, coverKey: firstWithCover.key }
+                            : {}),
+                    };
+                    playlistStore.put(row);
+                    for (const entry of entries) entryStore.put(entry);
+                } catch (error) {
+                    try { tx.abort(); } catch { /* ignore */ }
+                    reject(error);
+                }
+            };
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error || new Error('写入 Folia 歌单失败'));
+            tx.onabort = () => reject(tx.error || new Error('写入 Folia 歌单被中止'));
+        });
+        // Folia's own storage reloads its in-memory playlist summaries when it hears this
+        // channel, so the new playlist appears immediately without restarting the app.
+        try {
+            if (typeof BroadcastChannel === 'function') {
+                const channel = new BroadcastChannel(FOLIA_PLAYLISTS_CHANNEL_NAME);
+                channel.postMessage({ v: 1, from: `musicdl-${now}-${random}`, playlistIds: [playlistId], list: true });
+                setTimeout(() => { try { channel.close(); } catch { /* ignore */ } }, 500);
+            }
+        } catch { /* the playlist is already saved; next refresh will show it */ }
+        return { id: playlistId, name, count: entries.length };
+    } finally {
+        try { db.close(); } catch { /* ignore */ }
+    }
+}
+
+async function importParsedPlaylist() {
+    if (!panel.playlist || panel.playlistImporting || panel.playlistImported) return;
+    panel.playlistImporting = true;
+    renderPlaylistResult();
+    try {
+        const result = await importPlaylistToFolia(panel.playlist);
+        panel.playlistImporting = false;
+        panel.playlistImported = true;
+        renderPlaylistResult();
+        toast(`已存入 Folia 歌单「${result.name}」· ${result.count} 首，切到 Folia 书库就能看到`, 'success');
+    } catch (error) {
+        panel.playlistImporting = false;
+        renderPlaylistResult();
+        toast(error.message || '导入 Folia 歌单失败', 'error');
+    }
+}
+
+async function playPlaylist() {
+    const tracks = (panel.playlist && panel.playlist.tracks ? panel.playlist.tracks : []).slice(0, 50);
+    if (!tracks.length) { toast('歌单里还没有歌曲'); return; }
+    try {
+        const okServer = await ensureServer();
+        if (!okServer) throw new Error('本地音乐服务还没有启动完成，请稍后重试');
+        toast('正在把歌单交给 Folia…');
+        const songs = await resolveDtoBatch(tracks);
+        if (!songs.length) throw new Error('这些歌曲暂时无法解析播放');
+        try {
+            const queue = foliumRef.playback.getQueue();
+            if (queue && typeof queue.version === 'string' && typeof foliumRef.playback.replaceQueue === 'function') {
+                try { await foliumRef.playback.replaceQueue(songs, { expectedVersion: queue.version }); } catch { /* play the first song anyway */ }
+            }
+        } catch { /* replaceQueue is optional */ }
+        const ok = await foliumRef.playback.playSong(songs[0]);
+        if (!ok) throw new Error('播放失败，请稍后重试');
+        toast(`已载入歌单 · 从「${tracks[0].title}」开始`, 'success');
+    } catch (error) {
+        toast(error.message || '载入歌单失败', 'error');
+    }
+}
+
+async function downloadPlaylist() {
+    const tracks = (panel.playlist && panel.playlist.tracks ? panel.playlist.tracks : []).slice(0, 20);
+    if (!tracks.length) { toast('歌单里还没有歌曲'); return; }
+    let added = 0;
+    for (const dto of tracks) {
+        if (!dto || dto.source === 'local') continue;
+        const key = `${dto.source}|${dto.id}`;
+        if (panel.dlRequestKeys.has(key)) continue;
+        const existing = findTaskForDto(dto);
+        if (existing && (existing.status === 'done' || existing.status === 'queued' || existing.status === 'downloading')) continue;
+        panel.dlRequestKeys.add(key);
+        updateSongDownloadButtons();
+        try {
+            const quality = qualityFor(dto.source);
+            await api('/api/download', {
+                method: 'POST',
+                body: { source: dto.source, id: dto.id, quality, qualityLabel: qualityLabelOf(dto.source, quality), raw: dto.raw },
+                timeoutMs: 15000,
+            });
+            added += 1;
+        } catch (error) {
+            toast(error.message || '加入下载队列失败', 'error');
+            break;
+        } finally {
+            panel.dlRequestKeys.delete(key);
+        }
+    }
+    updateSongDownloadButtons();
+    if (added > 0) {
+        toast(`已加入 ${added} 首到下载队列`, 'success');
+        await refreshDownloads();
+        schedulePoll();
+    } else {
+        toast(added === 0 ? '这些歌都已在队列或已下载' : '没有加入新的歌曲');
+    }
+}
+
+async function openCacheSheet() {
+    const pl = panel.playlist;
+    if (!pl) { toast('请先解析一张歌单'); return; }
+    if (panel.playlistCache && isCacheJobActive(panel.playlistCache)) {
+        toast('歌单正在缓存中，可在上方查看进度');
+        return;
+    }
+    const ok = await ensureServer();
+    if (!ok) { toast('本地音乐服务还没有启动完成，请稍后重试', 'error'); return; }
+    try { await refreshDownloads(); } catch { /* ignore */ }
+    await loadLibrary();
+    if (!panel.mounted) return;
+    const source = pl.source || 'migu';
+    const opts = qualitiesOf(source);
+    let defaultQ = qualityFor(source);
+    const job = panel.playlistCache;
+    if (job && cacheJobMatchesPlaylist(job, pl) && opts.some((item) => item.value === job.quality)) defaultQ = job.quality;
+    if (!opts.some((item) => item.value === defaultQ)) defaultQ = (opts[0] && opts[0].value) || 'high';
+    panel.sheet = { type: 'cache-quality', quality: defaultQ };
+    renderSheet();
+}
+
+function pickCacheQuality(quality) {
+    const sheet = panel.sheet;
+    const pl = panel.playlist;
+    if (!sheet || sheet.type !== 'cache-quality' || !pl) return;
+    const source = pl.source || 'migu';
+    if (!qualitiesOf(source).some((item) => item.value === quality)) return;
+    sheet.quality = quality;
+    renderSheet();
+}
+
+async function enqueueCacheTracks(job, pending) {
+    let cursor = 0;
+    const total = pending.length;
+    const worker = async () => {
+        while (!job.cancelRequested) {
+            const idx = cursor;
+            cursor += 1;
+            if (idx >= total) return;
+            const item = pending[idx];
+            const body = {
+                source: item.src,
+                id: item.dto.id,
+                quality: job.quality,
+                qualityLabel: job.qualityLabel,
+            };
+            if (item.dto.raw) body.raw = item.dto.raw;
+            try {
+                await api('/api/download', { method: 'POST', body, timeoutMs: 15000 });
+                job.queued += 1;
+            } catch (error) {
+                job.enqueueFailed += 1;
+                job.lastEnqueueError = error.message || '';
+            }
+            job.attempted += 1;
+            if (job.attempted % 3 === 0 || job.attempted === total) updateCacheJobView(true);
+        }
+    };
+    const workers = Array.from({ length: Math.min(4, total) }, () => worker());
