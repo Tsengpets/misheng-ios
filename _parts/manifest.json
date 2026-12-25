@@ -1,0 +1,25 @@
+{
+ "files": [
+  {
+   "path": "Misheng/Resources/player.html",
+   "sha256": "8d30cb66e8ed194f2bc5e418ec2a18c7d17d3b956609be1e7065258e121c2d30",
+   "trim": 0,
+   "bytes": 64956,
+   "parts": 8
+  },
+  {
+   "path": "Misheng/Views/FoliaStageView.swift",
+   "sha256": "c2ddcffca413f7a3552bce61918a379bf37bfe446b4ba130d912e2738eeca931",
+   "trim": 0,
+   "bytes": 20320,
+   "parts": 3
+  },
+  {
+   "path": "Misheng/Sources/PlayerStore.swift",
+   "sha256": "0121cabc57ba6453e631ea6cf8c343abad8b4cac854fd5f92c90bc230d2ef491",
+   "trim": 0,
+   "bytes": 38703,
+   "parts": 5
+  }
+ ]
+}
