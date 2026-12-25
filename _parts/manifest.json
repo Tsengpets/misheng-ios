@@ -59,14 +59,14 @@
   {
    "path": "Misheng/Sources/TrackMatcher.swift",
    "sha256": "989d5ae9ba119e8ac4f2a0e08df012dd7e658aa7f4157cbd9f0f5b4ed6659d17",
-   "trim": 1,
+   "trim": 0,
    "bytes": 9432,
    "parts": 1
   },
   {
    "path": "Misheng/Sources/TrackResolver.swift",
    "sha256": "d886abd40131a254971f88703434eaab2012e1b3090927e62cbacec923509918",
-   "trim": 1,
+   "trim": 0,
    "bytes": 4579,
    "parts": 1
   },
@@ -87,7 +87,7 @@
   {
    "path": "Misheng/Views/PlaylistImportView.swift",
    "sha256": "f0b00512a1a07e9761a61d65c2a2ab67b08cb884934d353199add8f1695c77c2",
-   "trim": 1,
+   "trim": 0,
    "bytes": 10157,
    "parts": 1
   },
@@ -143,7 +143,7 @@
   {
    "path": "README.md",
    "sha256": "be6b6427cae058a02c17a534eb50638da6d0221c27cea998d532a90622e7cc9b",
-   "trim": 1,
+   "trim": 0,
    "bytes": 10398,
    "parts": 1
   },
