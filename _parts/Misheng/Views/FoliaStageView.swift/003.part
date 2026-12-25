@@ -1,0 +1,75 @@
+snapshot = [Float](repeating: 0, count: bands)
+window = [Float](repeating: 0, count: n)
+split = DSPSplitComplex(realp: &realp, imagp: &imagp)
+fftSetup = vDSP_create_fftsetup(SpectrumContext.log2n, FFTRadix(FFT_RADIX2))
+for i in 0..<n {
+window[i] = 0.5 - 0.5 * cos(2.0 * Float.pi * Float(i) / Float(n - 1))
+}
+}
+deinit {
+if let fftSetup {
+vDSP_destroy_fftsetup(fftSetup)
+}
+}
+func process(bufferList: AudioBufferList, frames: Int) {
+guard fftSetup != nil, frames > 0 else { return }
+let abl = UnsafeMutableAudioBufferListPointer(bufferList)
+guard abl.count > 0, let data = abl[0].mData else { return }
+let n = SpectrumContext.fftSize
+let count = min(frames, n)
+let formatID = asbd?.mFormatID ?? kAudioFormatLinearPCM
+let bits = asbd?.mBitsPerChannel ?? 16
+if formatID != kAudioFormatLinearPCM { return }
+if bits == 32 {
+let ptr = data.assumingMemoryBound(to: Float.self)
+for i in 0..<count { realp[i] = ptr[i] }
+} else if bits == 16 {
+let ptr = data.assumingMemoryBound(to: Int16.self)
+for i in 0..<count { realp[i] = Float(ptr[i]) / 32768.0 }
+} else {
+return
+}
+for i in count..<n { realp[i] = 0 }
+vDSP_vmul(realp, 1, window, 1, &realp, 1, vDSP_Length(n))
+split.realp = &realp
+split.imagp = &imagp
+vDSP_ctoz(realp, 2, &split, 1, vDSP_Length(n / 2))
+vDSP_fft_zrip(fftSetup, &split, 1, SpectrumContext.log2n, FFTDirection(FFT_FORWARD))
+vDSP_zvmags(&split, 1, &magnitudes, 1, vDSP_Length(n / 2))
+computeBands()
+}
+private func computeBands() {
+let bands = SpectrumContext.bandCount
+let binCount = SpectrumContext.fftSize / 2
+let nyquist = sampleRate / 2 > 0 ? sampleRate / 2 : 22050
+let lowFreq: Float = 30.0
+let highFreq: Float = 16000.0
+for b in 0..<bands {
+let f0 = lowFreq * pow(highFreq / lowFreq, Float(b) / Float(bands))
+let f1 = lowFreq * pow(highFreq / lowFreq, Float(b + 1) / Float(bands))
+var i0 = Int(f0 / nyquist * Float(binCount))
+var i1 = Int(f1 / nyquist * Float(binCount))
+i0 = max(1, min(binCount - 1, i0))
+i1 = max(i0 + 1, min(binCount, i1))
+var sum: Float = 0
+for i in i0..<i1 { sum += magnitudes[i] }
+let avg = sum / Float(i1 - i0)
+if avg > bandMax[b] {
+bandMax[b] = avg
+} else {
+bandMax[b] *= 0.995
+}
+let denom = max(bandMax[b], 1e-6)
+bandValues[b] = min(1, max(0, avg / denom))
+}
+for b in 0..<bands {
+bandValues[b] = snapshot[b] * 0.45 + bandValues[b] * 0.55
+}
+snapshot = bandValues
+snapshotDirty = true
+}
+func snapshotValues() -> [Float] {
+snapshot
+}
+}
+}
