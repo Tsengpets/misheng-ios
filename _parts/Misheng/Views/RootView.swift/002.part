@@ -1,7 +1,0 @@
-.glassCard(cornerRadius: 18)
-.padding(.horizontal, 26)
-.padding(.top, 6)
-.transition(.move(edge: .top).combined(with: .opacity))
-}
-}
-}
