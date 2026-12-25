@@ -1,0 +1,212 @@
+            if (typeof saved.source === 'string' && REMOTE_SOURCES.includes(saved.source)) panel.source = saved.source;
+            if (saved.qualityBySource && typeof saved.qualityBySource === 'object') {
+                for (const source of REMOTE_SOURCES) {
+                    if (typeof saved.qualityBySource[source] === 'string') panel.qualityBySource[source] = saved.qualityBySource[source];
+                }
+            }
+            if (Array.isArray(saved.history)) {
+                panel.history = saved.history.filter((item) => typeof item === 'string' && item.trim()).slice(0, 6);
+            }
+        }
+    } catch { /* settings are best-effort */ }
+    settingsLoaded = true;
+}
+
+function persistSettings() {
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+    saveTimer = setTimeout(() => {
+        saveTimer = null;
+        try {
+            foliumRef.storage.set('settings', {
+                source: panel.source,
+                qualityBySource: panel.qualityBySource,
+                history: panel.history,
+            }).catch(() => {});
+        } catch { /* ignore */ }
+    }, 260);
+}
+
+function setServerStatus(status) {
+    panel.serverStatus = status;
+    if (panel.mounted) updateHeaderStatus();
+}
+
+async function pingHealth() {
+    try {
+        const res = await foliumRef.net.fetch(`${BASE}/api/health`, { timeoutMs: 2200 });
+        if (!res.ok) return null;
+        return await res.json();
+    } catch {
+        return null;
+    }
+}
+
+function kickNativeServer() {
+    try {
+        const bridge = window.FoliaMusicdlNative;
+        if (bridge && typeof bridge.ensureServer === 'function') bridge.ensureServer();
+    } catch { /* running outside the Android shell (desktop / tests) */ }
+}
+
+async function ensureServer(force = false) {
+    if (!force && panel.serverStatus === 'online') return true;
+    if (panel.serverPromise) return panel.serverPromise;
+    kickNativeServer();
+    panel.serverPromise = (async () => {
+        setServerStatus('connecting');
+        const deadline = Date.now() + (force ? 9000 : 22000);
+        while (Date.now() < deadline) {
+            const health = await pingHealth();
+            if (health && health.ok) {
+                panel.health = health;
+                setServerStatus('online');
+                providerMap.value = null;
+                await refreshSources();
+                if (panel.sheet && panel.sheet.type === 'settings') renderSheet();
+                return true;
+            }
+            await sleep(650);
+        }
+        setServerStatus('offline');
+        return false;
+    })().finally(() => { panel.serverPromise = null; });
+    return panel.serverPromise;
+}
+
+async function refreshSources() {
+    try {
+        const data = await api('/api/sources', { timeoutMs: 12000 });
+        if (data && Array.isArray(data.sources)) {
+            const map = {};
+            for (const source of data.sources) {
+                if (source && source.id) map[source.id] = source;
+            }
+            panel.sourceConfigs = map;
+            ensureQualitySelections();
+            if (panel.mounted) {
+                renderSourceChips();
+                renderQualityPill();
+                renderSheet();
+            }
+        }
+    } catch { /* keep built-in defaults */ }
+}
+
+function stopPoll() {
+    if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+    activePollSession += 1;
+}
+
+function schedulePoll() {
+    stopPoll();
+    const session = activePollSession;
+    const tick = async () => {
+        pollTimer = null;
+        if (!panel.mounted || session !== activePollSession) return;
+        const busy = panel.tasks.some((task) => task.status === 'queued' || task.status === 'downloading')
+            || isCacheJobActive(panel.playlistCache);
+        if (panel.serverStatus === 'online') {
+            if (busy || panel.view === 'downloads') await refreshDownloads();
+        } else if (panel.serverStatus === 'offline') {
+            panel.offlineTicks = (panel.offlineTicks || 0) + 1;
+            if (panel.offlineTicks % 2 === 0) await ensureServer(true);
+        }
+        if (!panel.mounted || session !== activePollSession) return;
+        const busyNow = panel.tasks.some((task) => task.status === 'queued' || task.status === 'downloading')
+            || isCacheJobActive(panel.playlistCache);
+        const delay = busyNow ? 900 : (panel.serverStatus === 'offline' ? 3200 : (panel.view === 'downloads' ? 2800 : 9000));
+        pollTimer = setTimeout(tick, delay);
+    };
+    pollTimer = setTimeout(tick, 900);
+}
+
+// ---------------------------------------------------------------------------
+// Tasks / downloads data
+// ---------------------------------------------------------------------------
+
+function findTaskForDto(dto) {
+    let fallback = null;
+    if (!dto) return null;
+    for (const task of panel.tasks) {
+        if (task.source !== dto.source || task.songId !== dto.id) continue;
+        if (task.status === 'done' || task.status === 'queued' || task.status === 'downloading') return task;
+        if (!fallback || task.status === 'error') fallback = task;
+    }
+    return fallback;
+}
+
+function taskCoverUrl(task) {
+    const raw = String((task && task.cover) || '');
+    if (!raw) return '';
+    if (raw.startsWith(BASE) || raw.startsWith('/api/')) return raw;
+    return `${BASE}/api/cover?url=${encodeURIComponent(raw)}&source=${encodeURIComponent(task.source || 'migu')}`;
+}
+
+async function refreshDownloads(silent = true) {
+    if (!foliumRef) return;
+    try {
+        const data = await api('/api/downloads', { timeoutMs: 12000 });
+        panel.tasks = Array.isArray(data.tasks) ? data.tasks : [];
+        const done = panel.tasks.filter((task) => task.status === 'done').length;
+        const activeTasks = panel.tasks.filter((task) => task.status === 'queued' || task.status === 'downloading').length;
+        renderDownloadBadge();
+        if (panel.mounted) updateDownloadsView();
+        updateSongDownloadButtons();
+        updateCacheJobView(true);
+        if (!isCacheJobActive(panel.playlistCache) && panel.lastDoneCount !== undefined && done > panel.lastDoneCount) {
+            toast('下载完成，已保存到本机', 'success');
+        }
+        panel.lastDoneCount = done;
+        if (panel.lastLibraryDoneCount !== done || (isCacheJobActive(panel.playlistCache) && activeTasks === 0)) {
+            panel.lastLibraryDoneCount = done;
+            await loadLibrary();
+        }
+        reconcileCacheJob();
+        if (panel.mounted) updateCacheJobView(true);
+    } catch (error) {
+        if (!silent) toast(error.message || '刷新下载列表失败', 'error');
+    }
+}
+
+async function loadLibrary() {
+    try {
+        const data = await api('/api/library', { timeoutMs: 15000 });
+        panel.library = Array.isArray(data.items) ? data.items : [];
+        panel.downloadDir = data.downloadDir || panel.downloadDir || '';
+        localLibraryCache.clear();
+        for (const item of panel.library) {
+            if (!item || !item.id) continue;
+            localLibraryCache.set(item.id, item);
+            localItemToDto(item);
+        }
+        if (panel.mounted) {
+            renderDownloadsBody();
+            renderPathCard();
+            updateCacheJobView(true);
+            updateSongDownloadButtons();
+            if (panel.sheet && panel.sheet.type === 'settings') renderSheet();
+        }
+    } catch { /* silent */ }
+}
+
+// ---------------------------------------------------------------------------
+// HTML templates
+// ---------------------------------------------------------------------------
+
+function coverHtml(url, cls = '') {
+    const clean = String(url || '').trim();
+    const has = Boolean(clean);
+    return `<div class="md-cover ${cls} ${has ? '' : 'md-cover-empty'}">${has ? `<img src="${esc(clean)}" alt="" loading="lazy" draggable="false">` : ''}<span class="md-cover-fallback">${icon('music', 17)}</span></div>`;
+}
+
+function downloadBtnInner(task, busy) {
+    if (busy) return spinnerSvg(14);
+    if (task) {
+        if (task.status === 'done') return icon('check', 16);
+        if (task.status === 'queued') return '<span class="md-mini-spinner"></span>';
+        if (task.status === 'downloading') {
+            const pct = Math.max(4, Math.min(100, Math.round((Number(task.progress) || 0) * 100)));
+            return `<span class="md-dl-ring" style="--p:${pct}%"></span>`;
+        }
+        if (task.status === 'error') return icon('alert', 15);
+    }
