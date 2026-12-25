@@ -34,7 +34,7 @@ PASS  纪佳松 score==nil（不同歌手）
 PASS  大鹏 score==nil（不同歌手）
 PASS  曾雪雅分数高于其它可匹配项
 == 同名同歌手时长差过大 ==
-PASS  同名同歌手 31 vs 177 → nil
+PASS  同名同歌手 319 vs 177 → nil
 == 目标无歌手 ==
 PASS  无歌手目标：同名时长接近 → 匹配
 PASS  无歌手目标：同名时长不符 → nil
