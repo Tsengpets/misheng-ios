@@ -1,4 +1,5 @@
-umObj = item["album"] as? [String: Any] ?? [:]
+                .joined(separator: " / ")
+            let albumObj = item["album"] as? [String: Any] ?? [:]
             let album = Self.clean(Self.str(item["albumname"]).isEmpty ? Self.str(albumObj["name"]) : Self.str(item["albumname"]))
             let albumMid = Self.str(item["albummid"]).isEmpty ? Self.str(albumObj["mid"]) : Self.str(item["albummid"])
             let intervalSec = Self.intValue(item["interval"])
