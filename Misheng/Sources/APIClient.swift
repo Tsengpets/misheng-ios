@@ -84,6 +84,15 @@ final class APIClient {
         return try decoder.decode(QualityResult.self, from: d)
     }
 
+    func parsePlaylist(base: URL, url: String) async throws -> PlaylistParseResult {
+        var req = try request(base, "api/playlist", query: [
+            URLQueryItem(name: "url", value: url)
+        ])
+        req.timeoutInterval = 60
+        let d = try await data(req)
+        return try decoder.decode(PlaylistParseResult.self, from: d)
+    }
+
     func search(base: URL, keyword: String, sources: [String]) -> AsyncThrowingStream<SearchEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task { [weak self] in
