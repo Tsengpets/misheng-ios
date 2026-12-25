@@ -113,7 +113,7 @@ final class LocalFileLibrary: ObservableObject {
 
     private func probeDuration(url: URL) async -> Int {
         let asset = AVURLAsset(url: url)
-        guard let duration = try? await asset.load(.duration), duration.isFinite else { return 0 }
+        guard let duration = try? await asset.load(.duration), duration.seconds.isFinite, duration.seconds > 0 else { return 0 }
         return Int(duration.seconds * 1000)
     }
 

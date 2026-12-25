@@ -11,7 +11,7 @@ struct SourceHealthView: View {
     private var order: [String] { SourceHealthCenter.shared.priorityOrder() }
 
     var body: some View {
-        _ = tick
+        let _ = tick
         ZStack {
             Theme.background
             ScrollView {

@@ -422,11 +422,11 @@ struct PlaylistToolsView: View {
 
     // MARK: - 复用样式
 
-    private var fieldBackground: RoundedRectangle {
+    private var fieldBackground: some View {
         RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.06))
     }
 
-    private var fieldBorder: RoundedRectangle {
+    private var fieldBorder: some View {
         RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1)
     }
 

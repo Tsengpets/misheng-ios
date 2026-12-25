@@ -405,10 +405,8 @@ final class DownloadStore: ObservableObject {
             }
 
             // 4. 原子移动到正式文件。
-            let ext = stream.ext.isEmpty
-                ? (response.suggestedFilename?.pathExtension.isEmpty == false
-                    ? (response.suggestedFilename?.pathExtension ?? "mp3") : "mp3")
-                : stream.ext
+            let suggestedExt = ((response.suggestedFilename ?? "") as NSString).pathExtension
+            let ext = stream.ext.isEmpty ? (suggestedExt.isEmpty ? "mp3" : suggestedExt) : stream.ext
             let hex = DownloadStoreAlgo.fnv1a64Hex(id)
             let fileName = "\(hex).\(ext)"
             let destURL = downloadsDirectory.appendingPathComponent(fileName)
@@ -416,7 +414,7 @@ final class DownloadStore: ObservableObject {
             try FileManager.default.moveItem(at: tempURL, to: destURL)
 
             let attrs = (try? FileManager.default.attributesOfItem(atPath: destURL.path))
-            let fileSize = (attrs?[.size] as? NSNumber)?.int64Value ?? written
+            let fileSize: Int64 = (attrs?[.size] as? NSNumber)?.int64Value ?? Int64(written)
 
             // 5. 离线歌词缓存（失败不影响音频入库）。
             let lyric = await LocalBackend.shared.lyric(token: resolved.token)

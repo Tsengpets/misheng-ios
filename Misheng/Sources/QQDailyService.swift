@@ -165,7 +165,7 @@ enum QQDailyError: LocalizedError {
             ]) else {
                 throw QQDailyError.message("二维码地址无效")
             }
-            let data = try await fetchData(qrURL, headers: baseHeaders())
+            let data = try await fetchData(url: qrURL, headers: baseHeaders())
             let pngSignature: [UInt8] = [0x89, 0x50, 0x4E, 0x47]
             guard data.count > pngSignature.count,
                   zip(data.prefix(pngSignature.count), pngSignature).allSatisfy({ $0 == $1 }) else {
@@ -459,7 +459,7 @@ enum QQDailyError: LocalizedError {
         ]) else {
             throw QQDailyError.message("歌单地址无效")
         }
-        let data = try await fetchData(url, headers: baseHeaders(), timeout: 20)
+        let data = try await fetchData(url: url, headers: baseHeaders(), timeout: 20)
         let obj = try Self.jsonObject(data)
         let cdlist = obj["cdlist"] as? [[String: Any]] ?? []
         guard let cd = cdlist.first else {
