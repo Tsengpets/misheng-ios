@@ -82,6 +82,7 @@ self.searchStatus = self.searchGroups.count < self.tracks.count ? "共 \(self.tr
 }
 }
 }
+}
 private func rebuildSearchGroups() {
 searchGroups = SearchGrouper.group(tracks, sourcePriority: SourceHealthCenter.shared.priorityOrder())
 }
