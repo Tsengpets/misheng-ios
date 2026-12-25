@@ -1,0 +1,205 @@
+    return `<svg class="md-spin" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-opacity=".22" stroke-width="2.2"/><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+}
+
+const esc = (value) => String(value === null || value === undefined ? '' : value).replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+}[ch]));
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function formatBytes(n) {
+    const value = Number(n) || 0;
+    if (value <= 0) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB'];
+    let v = value;
+    let i = 0;
+    while (v >= 1024 && i < units.length - 1) { v /= 1024; i += 1; }
+    return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+}
+
+function formatDuration(seconds) {
+    const s = Math.max(0, Math.round(Number(seconds) || 0));
+    if (!s) return '--:--';
+    const m = Math.floor(s / 60);
+    const sec = s % 60;
+    return `${m}:${String(sec).padStart(2, '0')}`;
+}
+
+function formatSpeed(bytesPerSec) {
+    const v = Number(bytesPerSec) || 0;
+    if (v <= 0) return '';
+    return `${formatBytes(v)}/s`;
+}
+
+// ---------------------------------------------------------------------------
+// Playlist cache helpers
+// ---------------------------------------------------------------------------
+
+function playlistCacheKey(playlist) {
+    if (!playlist) return '';
+    const tracks = playlist.tracks || [];
+    return `${playlist.source || ''}|${playlist.link || playlist.name || ''}|${tracks.length}`;
+}
+
+function cacheJobMatchesPlaylist(job, playlist) {
+    return Boolean(job && playlist && job.playlistKey && job.playlistKey === playlistCacheKey(playlist));
+}
+
+function isCacheJobActive(job) {
+    return Boolean(job && (job.phase === 'queuing' || job.phase === 'running'));
+}
+
+function libraryItemKey(item) {
+    if (!item || !item.id) return '';
+    const source = item.originSource || item.source || '';
+    const songId = item.originSongId || item.songId || '';
+    if (!source || !songId || source === 'local') return '';
+    return `${source}|${songId}`;
+}
+
+function findCachedLibraryForDto(dto) {
+    if (!dto || dto.source === 'local') return null;
+    const key = `${dto.source}|${dto.id}`;
+    for (const item of panel.library) {
+        if (libraryItemKey(item) === key) return item;
+    }
+    return null;
+}
+
+function cachedKeysForPlaylist(playlist, quality) {
+    const wanted = new Set();
+    const fallback = (playlist && playlist.source) || 'migu';
+    for (const dto of (playlist && playlist.tracks) || []) {
+        if (dto && dto.source !== 'local' && dto.id) wanted.add(`${dto.source || fallback}|${dto.id}`);
+    }
+    const found = new Set();
+    for (const item of panel.library) {
+        const key = libraryItemKey(item);
+        if (!key || !wanted.has(key)) continue;
+        if (quality && item.quality !== quality) continue;
+        found.add(key);
+    }
+    return found;
+}
+
+function cacheJobStats(job) {
+    const total = job ? (job.keys || []).length : 0;
+    const stats = { total, done: 0, failed: 0, active: 0, current: '', bytes: 0, percent: 0 };
+    if (!job || !total) return stats;
+    const wanted = new Set(job.keys);
+    const doneKeys = new Set();
+    for (const item of panel.library) {
+        const key = libraryItemKey(item);
+        if (!key || !wanted.has(key)) continue;
+        if (item.quality && job.quality && item.quality !== job.quality) continue;
+        if (!doneKeys.has(key)) {
+            doneKeys.add(key);
+            stats.bytes += Number(item.size) || 0;
+        }
+    }
+    const latest = new Map();
+    for (const task of panel.tasks) {
+        if (!task) continue;
+        const key = `${task.source}|${task.songId}`;
+        if (!wanted.has(key)) continue;
+        if (task.quality && job.quality && task.quality !== job.quality) continue;
+        if (!latest.has(key)) latest.set(key, task);
+    }
+    for (const [key, task] of latest) {
+        if (doneKeys.has(key)) continue;
+        if (task.status === 'done') {
+            doneKeys.add(key);
+            stats.bytes += Number(task.size) || 0;
+        } else if (task.status === 'error') {
+            stats.failed += 1;
+        } else if (task.status === 'downloading' || task.status === 'queued') {
+            stats.active += 1;
+            if (!stats.current && task.status === 'downloading') {
+                stats.current = `${task.title || '未知歌曲'}${task.artist ? ` · ${task.artist}` : ''}`;
+            }
+        }
+    }
+    stats.done = doneKeys.size;
+    stats.failed += Number(job.enqueueFailed) || 0;
+    stats.failed = Math.max(stats.failed, Number(job.failedFinal) || 0);
+    stats.percent = total ? Math.max(0, Math.min(100, Math.round((stats.done / total) * 100))) : 0;
+    return stats;
+}
+
+function reconcileCacheJob() {
+    const job = panel.playlistCache;
+    if (!job || job.phase !== 'running') return;
+    const stats = cacheJobStats(job);
+    if (stats.active > 0) return;
+    // Once every enqueued task is terminal, anything not present in the local
+    // library has failed (its task record may already have been pruned).
+    const failed = Math.max(stats.failed, Math.max(0, stats.total - stats.done));
+    job.failedFinal = failed;
+    job.phase = 'done';
+    job.finishedAt = Date.now();
+    if (!job.notified) {
+        job.notified = true;
+        if (failed > 0) toast(`《${job.name}》缓存完成 · ${stats.done} 首成功，${failed} 首失败`, 'error');
+        else toast(`《${job.name}》已缓存完成 · ${stats.done} 首，可离线播放`, 'success');
+    }
+}
+
+function cacheActionLabel(playlist) {
+    if (!playlist) return '缓存歌单';
+    const tracks = playlist.tracks || [];
+    const keys = new Set();
+    const fallback = playlist.source || 'migu';
+    for (const dto of tracks) {
+        if (dto && dto.source !== 'local' && dto.id) keys.add(`${dto.source || fallback}|${dto.id}`);
+    }
+    const cached = cachedKeysForPlaylist(playlist).size;
+    if (keys.size && cached >= keys.size) return `已缓存 ${keys.size} 首`;
+    if (cached > 0) return `缓存歌单 · ${cached}/${keys.size}`;
+    return '缓存歌单';
+}
+
+function estimateCacheBytes(playlist, qualityOption) {
+    const tracks = (playlist && playlist.tracks) || [];
+    if (!tracks.length) return 0;
+    let known = 0;
+    let counted = 0;
+    for (const dto of tracks) {
+        const d = Number(dto && dto.duration) || 0;
+        if (d > 0) { known += d; counted += 1; }
+    }
+    const avg = counted > 0 ? known / counted : 215;
+    const totalSeconds = known > 0 ? known + (tracks.length - counted) * avg : avg * tracks.length;
+    const value = String((qualityOption && qualityOption.value) || '');
+    let kbps = Number(qualityOption && qualityOption.bitrate) || 0;
+    if (!kbps) {
+        if (value === 'hires') kbps = 1500;
+        else if (value === 'lossless') kbps = 900;
+        else if (value === 'low') kbps = 64;
+        else if (value === 'standard') kbps = 128;
+        else kbps = 320;
+    }
+    return Math.round(totalSeconds * (kbps * 1000 / 8) * 1.03);
+}
+
+function cacheCardHtml(job) {
+    const stats = cacheJobStats(job);
+    let state = 'running';
+    let title = '正在缓存整张歌单';
+    let sub = '';
+    let pctText = `${stats.percent}%`;
+    let iconName = 'cloudDown';
+    let action = '';
+    let footText = '';
+    if (job.phase === 'queuing') {
+        title = '正在准备缓存';
+        sub = `${job.qualityLabel || '高品质'} · 正在加入队列 ${job.attempted}/${stats.total} 首`;
+        footText = `正在准备整单缓存 · 预计 ${stats.total} 首`;
+        action = `<button class="md-cache-cancel" type="button" data-act="cancel-cache">取消</button>`;
+    } else if (job.phase === 'running') {
+        title = '正在缓存整张歌单';
+        sub = `${job.qualityLabel || '高品质'} · 已缓存 ${stats.done}/${stats.total} 首${stats.failed ? ` · ${stats.failed} 首失败` : ''}`;
+        footText = stats.current ? `正在缓存：${stats.current}` : (stats.active ? `等待下载 · 队列中 ${stats.active} 首` : '正在整理缓存结果…');
+        action = `<button class="md-cache-cancel" type="button" data-act="cancel-cache">取消</button>`;
+    } else if (job.phase === 'canceled') {
+        state = 'canceled';
+        title = '已取消缓存';
