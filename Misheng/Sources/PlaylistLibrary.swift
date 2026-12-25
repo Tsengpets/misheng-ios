@@ -1,4 +1,86 @@
 import Foundation
+import Combine
+
+@MainActor
+final class PlaylistLibraryStore: ObservableObject {
+    @Published var playlists: [LocalPlaylist] = []
+    @Published var activePlaylistID: String?
+    @Published var packageURL: String = UserDefaults.standard.string(forKey: "misheng.playlist.package.url") ?? ""
+    @Published var isSyncing: Bool = false
+    @Published var errorMessage: String?
+
+    init() {
+        playlists = LocalPlaylistStorage.load()
+    }
+
+    func importFromLink(url raw: String, player: PlayerStore) async -> Bool {
+        let link = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !link.isEmpty else {
+            errorMessage = "请先粘贴歌单链接或歌单包直链"
+            return false
+        }
+        if PlaylistPackageLoader.isPublicPlaylistLink(link) {
+            let ok = await player.importPlaylist(url: link)
+            if !ok { errorMessage = player.playlistImportError }
+            return ok
+        }
+        return await syncPackage(url: link, player: player)
+    }
+
+    func syncPackage(url raw: String, player: PlayerStore) async -> Bool {
+        let link = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !link.isEmpty else {
+            errorMessage = "请先粘贴歌单包 JSON 直链"
+            return false
+        }
+        guard !isSyncing else { return false }
+        isSyncing = true
+        errorMessage = nil
+        defer { isSyncing = false }
+        do {
+            let envelope = try await PlaylistPackageLoader.download(from: link)
+            let imported = PlaylistPackageLoader.makeLocalPlaylists(from: envelope, sourceURL: link)
+            guard !imported.isEmpty else {
+                errorMessage = "歌单包里没有可读取的曲目"
+                return false
+            }
+            playlists = imported
+            LocalPlaylistStorage.save(imported)
+            packageURL = link
+            UserDefaults.standard.set(link, forKey: "misheng.playlist.package.url")
+            open(id: imported[0].id, in: player)
+            let total = imported.reduce(0) { $0 + $1.tracks.count }
+            player.toastMessage("已同步 \(imported.count) 个歌单，共 \(total) 首")
+            return true
+        } catch {
+            if Task.isCancelled { return false }
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func refresh(player: PlayerStore) async -> Bool {
+        guard !packageURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            errorMessage = "还没有歌单包链接，请先粘贴电脑导出的 JSON 直链"
+            return false
+        }
+        return await syncPackage(url: packageURL, player: player)
+    }
+
+    func open(id: String, in player: PlayerStore) {
+        guard let playlist = playlists.first(where: { $0.id == id }) else { return }
+        player.cancelSearch()
+        activePlaylistID = playlist.id
+        let list = playlist.tracks.enumerated().map { index, item in
+            Track(localTrack: item, index: index)
+        }
+        player.tracks = list
+        player.hasSearched = true
+        player.searchError = nil
+        player.searchStatus = "「\(playlist.name)」共 \(list.count) 首 · 点歌曲自动匹配音源"
+        player.toastMessage("已打开歌单「\(playlist.name)」")
+    }
+}
 
 struct PlaylistPackageEnvelope: Decodable, Sendable {
     let schema: String?
