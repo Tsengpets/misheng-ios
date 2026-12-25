@@ -1,0 +1,10 @@
+{
+  "name": "misheng-sync-worker",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Cloudflare Worker + KV backend for Misheng playlist two-way sync (S12)",
+  "scripts": {
+    "test": "node selftest.mjs",
+    "mock": "node mock-server.mjs"
+  }
+}
