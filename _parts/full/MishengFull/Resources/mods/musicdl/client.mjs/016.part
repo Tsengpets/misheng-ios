@@ -1,0 +1,215 @@
+    await Promise.all(workers);
+}
+
+async function startPlaylistCache(quality) {
+    const pl = panel.playlist;
+    if (!pl) return;
+    if (panel.playlistCache && isCacheJobActive(panel.playlistCache)) {
+        toast('还有歌单正在缓存，请等它结束或先取消');
+        return;
+    }
+    const source = pl.source || 'migu';
+    const opts = qualitiesOf(source);
+    const chosen = opts.find((item) => item.value === quality) || { value: quality || 'high', label: qualityLabelOf(source, quality || 'high') };
+    const label = chosen.label || qualityLabelOf(source, chosen.value);
+    const unique = [];
+    const seen = new Set();
+    for (const dto of (pl.tracks || [])) {
+        if (!dto || !dto.id || dto.source === 'local') continue;
+        const src = dto.source || source;
+        const key = `${src}|${dto.id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        unique.push({ dto, src, key });
+    }
+    if (!unique.length) { toast('歌单里没有可以缓存的歌曲'); return; }
+    const job = {
+        id: `cache-${Date.now()}`,
+        playlistKey: playlistCacheKey(pl),
+        name: pl.name || '导入的歌单',
+        source,
+        quality: chosen.value || quality,
+        qualityLabel: label,
+        keys: unique.map((item) => item.key),
+        total: unique.length,
+        attempted: 0,
+        queued: 0,
+        enqueueFailed: 0,
+        phase: 'queuing',
+        cancelRequested: false,
+        createdAt: Date.now(),
+        notified: false,
+    };
+    panel.playlistCache = job;
+    panel.sheet = null;
+    renderSheet();
+    renderPlaylistResult();
+    updateCacheJobView(true);
+    scrollCacheCardIntoView();
+    const ok = await ensureServer();
+    if (!panel.mounted) return;
+    if (!ok) {
+        job.phase = 'error';
+        job.error = '本地音乐服务还没有启动完成';
+        renderPlaylistResult();
+        updateCacheJobView(true);
+        return;
+    }
+    await loadLibrary();
+    if (!panel.mounted || panel.playlistCache !== job) return;
+    const cachedSame = cachedKeysForPlaylist(pl, job.quality);
+    const pending = unique.filter((item) => !cachedSame.has(item.key));
+    if (!pending.length) {
+        job.phase = 'done';
+        job.notified = true;
+        job.attempted = job.total;
+        renderPlaylistResult();
+        toast(`《${job.name}》已经全部缓存在本机了`, 'success');
+        return;
+    }
+    job.enqueuePromise = enqueueCacheTracks(job, pending);
+    await job.enqueuePromise;
+    if (job.phase !== 'canceled') job.phase = 'running';
+    await refreshDownloads();
+    if (panel.mounted) {
+        renderPlaylistResult();
+        reconcileCacheJob();
+        updateCacheJobView(true);
+        schedulePoll();
+    }
+}
+
+async function sweepCacheJobTasks(job) {
+    try {
+        await refreshDownloads();
+        const wanted = new Set(job.keys || []);
+        const active = panel.tasks.filter((task) => (
+            wanted.has(`${task.source}|${task.songId}`)
+            && (task.quality === job.quality || !task.quality)
+            && (task.status === 'queued' || task.status === 'downloading')
+        ));
+        const ids = active.map((task) => task.id);
+        if (ids.length) {
+            await api('/api/downloads/cancel-batch', { method: 'POST', body: { ids }, timeoutMs: 12000 });
+        }
+        try { await api('/api/downloads/clear-canceled', { method: 'POST', timeoutMs: 8000 }); } catch { /* best-effort */ }
+        await refreshDownloads();
+        await loadLibrary();
+    } catch { /* cancel is best-effort */ }
+    if (panel.mounted) updateCacheJobView(true);
+}
+
+async function cancelCacheJob() {
+    const job = panel.playlistCache;
+    if (!job || !isCacheJobActive(job)) return;
+    job.cancelRequested = true;
+    job.phase = 'canceled';
+    updateCacheJobView(true);
+    toast('已取消缓存，已完成的歌曲会保留');
+    await sweepCacheJobTasks(job);
+    const enq = job.enqueuePromise;
+    if (enq && typeof enq.then === 'function') {
+        enq.then(() => {
+            if (panel.playlistCache === job) sweepCacheJobTasks(job).catch(() => {});
+        }).catch(() => {});
+    }
+}
+
+async function parsePlaylist() {
+    if (panel.playlistLoading) return;
+    const input = panel.refs.playlistInput;
+    const text = String(input ? input.value : panel.playlistInput).trim();
+    if (!text) {
+        toast('请先粘贴歌单链接或分享文案');
+        if (input) input.focus();
+        return;
+    }
+    panel.playlistInput = text;
+    panel.playlistLoading = true;
+    panel.playlistError = '';
+    panel.playlist = null;
+    panel.playlistImported = false;
+    panel.playlistImporting = false;
+    renderPlaylistResult();
+    try {
+        const okServer = await ensureServer();
+        if (!okServer) throw new Error('本地音乐服务还没有启动完成，请稍后重试');
+        // Async job + compact pages: no long bridge call and no huge single response.
+        const started = await api('/api/playlist/start', { method: 'POST', body: { text }, timeoutMs: 12000 });
+        const jobId = started && started.jobId;
+        if (!jobId) throw new Error('歌单任务创建失败，请稍后重试');
+        let meta = null;
+        const deadline = Date.now() + 34000;
+        while (Date.now() < deadline) {
+            if (!panel.mounted) return;
+            await sleep(420);
+            const page = await api(`/api/playlist/job?id=${encodeURIComponent(jobId)}&offset=0&limit=100`, { timeoutMs: 10000 });
+            if (page && page.status === 'error') throw new Error(page.error || '歌单解析失败，请检查链接');
+            if (page && page.status === 'done') { meta = page; break; }
+        }
+        if (!meta) throw new Error('歌单解析超时，请稍后重试');
+        let tracks = (meta.tracks || []).map(cacheDto).filter(Boolean);
+        let offset = tracks.length;
+        let hasMore = Boolean(meta.hasMore);
+        while (hasMore) {
+            if (!panel.mounted) return;
+            const page = await api(`/api/playlist/job?id=${encodeURIComponent(jobId)}&offset=${offset}&limit=100`, { timeoutMs: 10000 });
+            if (!page || page.status !== 'done') throw new Error('歌单读取中断，请重新解析');
+            const batch = Array.isArray(page.tracks) ? page.tracks : [];
+            if (!batch.length) break;
+            tracks = tracks.concat(batch.map(cacheDto).filter(Boolean));
+            offset += batch.length;
+            hasMore = Boolean(page.hasMore);
+        }
+        if (!panel.mounted) return;
+        const data = {
+            name: meta.name || '导入的歌单',
+            creator: meta.creator || '',
+            source: meta.source || '',
+            link: meta.link || '',
+            trackCount: tracks.length,
+            tracks,
+        };
+        panel.playlist = data;
+        panel.playlistExpanded = false;
+        panel.playlistImported = false;
+        panel.playlistImporting = false;
+        panel.playlistLoading = false;
+        renderPlaylistResult();
+        toast(`已解析「${data.name}」· ${data.tracks.length} 首`, 'success');
+    } catch (error) {
+        if (!panel.mounted) return;
+        panel.playlistLoading = false;
+        panel.playlistError = error.message || '歌单解析失败，请检查链接';
+        renderPlaylistResult();
+    }
+}
+
+async function retryServer() {
+    const ok = await ensureServer(true);
+    if (!panel.mounted) return;
+    if (ok) {
+        toast('本地音乐服务已连接', 'success');
+        await Promise.allSettled([refreshDownloads(), loadLibrary()]);
+        schedulePoll();
+    } else {
+        toast('本地音乐服务还没有响应，请稍后再试', 'error');
+    }
+}
+
+async function importUpdatePackage() {
+    if (panel.updateImporting) return;
+    const bridge = (() => { try { return window.FoliaMusicdlNative || null; } catch { return null; } })();
+    if (!bridge || typeof bridge.importUpdatePackage !== 'function') {
+        toast('当前环境不支持导入更新包', 'error');
+        return;
+    }
+    let started = '';
+    try { started = String(bridge.importUpdatePackage() || ''); } catch { started = ''; }
+    if (started === 'UNSUPPORTED') {
+        toast('当前应用版本不支持导入更新包，请安装新版 APK', 'error');
+        return;
+    }
+    panel.updateImporting = true;
+    if (panel.sheet && panel.sheet.type === 'settings') renderSheet();
+    let status = started || 'PICKING';
