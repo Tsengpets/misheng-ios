@@ -119,12 +119,15 @@ final class FullSchemeHandler: NSObject, WKURLSchemeHandler {
                 }
             }
 
-            // SPA 兜底：未知路由回退到 index.html。
-            if data == nil, let index = Self.bundleRoot?.appendingPathComponent("public/index.html"),
+            // SPA 兜底：未知路由回退到 index.html（带扩展名的资源缺失仍回 404，避免 JS 被 HTML 顶替）。
+            let ext = (relative as NSString).pathExtension.lowercased()
+            let isRouteLike = ext.isEmpty || ext == "html"
+            if data == nil, isRouteLike,
+               let index = Self.bundleRoot?.appendingPathComponent("public/index.html"),
                FileManager.default.fileExists(atPath: index.path),
                let loaded = try? Data(contentsOf: index) {
                 data = loaded
-                mime = "text/html; charset=utf-8"
+                mime = Self.mimeType(for: "public/index.html")
             }
 
             guard let body = data else {
@@ -149,11 +152,33 @@ final class FullSchemeHandler: NSObject, WKURLSchemeHandler {
         // 请求取消：无需清理，didFinish/didFail 由 WebView 自行收口。
     }
 
+    /// 拆分原始 MIME 字符串：WKWebView 自定义 scheme 的 URLResponse.mimeType 必须是纯 MIME
+    /// （如 "text/html"），带 "; charset=..." 参数会被当成无效类型并退化为纯文本渲染。
+    /// charset 通过 textEncodingName 单独传递。
+    static func splitMime(_ raw: String) -> (mime: String, encoding: String?) {
+        let parts = raw.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }
+        let base = parts.first ?? "application/octet-stream"
+        var encoding: String? = nil
+        for part in parts.dropFirst() where part.lowercased().hasPrefix("charset=") {
+            let value = String(part.dropFirst("charset=".count)).trimmingCharacters(in: CharacterSet(charactersIn: "\" "))
+            if !value.isEmpty { encoding = value }
+        }
+        if encoding == nil {
+            let textLike: Set<String> = [
+                "text/html", "text/javascript", "text/css", "text/plain",
+                "application/json", "application/manifest+json", "image/svg+xml"
+            ]
+            if textLike.contains(base.lowercased()) { encoding = "utf-8" }
+        }
+        return (base, encoding)
+    }
+
     private static func respond(status: Int, url: URL, mime: String, body: Data,
                                 to task: WKURLSchemeTask) {
-        let response = URLResponse(url: url, mimeType: mime,
+        let parsed = splitMime(mime)
+        let response = URLResponse(url: url, mimeType: parsed.mime,
                                    expectedContentLength: body.count,
-                                   textEncodingName: "utf-8")
+                                   textEncodingName: parsed.encoding)
         // 任务被取消后再回调可能抛异常，统一 try? 兜底，避免 native 崩溃。
         try? task.didReceive(response)
         try? task.didReceive(body)
@@ -162,10 +187,10 @@ final class FullSchemeHandler: NSObject, WKURLSchemeHandler {
 
     private static func mimeType(for path: String) -> String {
         switch (path as NSString).pathExtension.lowercased() {
-        case "html", "htm": return "text/html; charset=utf-8"
-        case "js", "mjs", "cjs": return "text/javascript; charset=utf-8"
-        case "css": return "text/css; charset=utf-8"
-        case "json": return "application/json; charset=utf-8"
+        case "html", "htm": return "text/html"
+        case "js", "mjs", "cjs": return "text/javascript"
+        case "css": return "text/css"
+        case "json": return "application/json"
         case "svg": return "image/svg+xml"
         case "png": return "image/png"
         case "jpg", "jpeg": return "image/jpeg"
@@ -179,7 +204,7 @@ final class FullSchemeHandler: NSObject, WKURLSchemeHandler {
         case "ogg": return "audio/ogg"
         case "ico": return "image/x-icon"
         case "webmanifest": return "application/manifest+json"
-        case "txt": return "text/plain; charset=utf-8"
+        case "txt": return "text/plain"
         default: return "application/octet-stream"
         }
     }
