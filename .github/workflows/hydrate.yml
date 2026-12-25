@@ -74,4 +74,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh workflow run ios.yml --ref main
+        run: |
+          gh workflow run ios.yml --ref main
+          if [ -f full/project.yml ]; then
+            gh workflow run ios-full.yml --ref main || echo "ios-full dispatch failed"
+          fi
