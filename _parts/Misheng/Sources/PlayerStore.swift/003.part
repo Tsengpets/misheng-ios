@@ -1,0 +1,318 @@
+if let idx = self.tracks.firstIndex(where: { $0.token == placeholder.token }) {
+self.tracks[idx] = chosen
+}
+self.searchError = nil
+self.searchStatus = self.tracks.isEmpty ? "" : "共 \(self.tracks.count) 首"
+self.play(chosen)
+}
+private func finishResolveFailure(placeholder: Track, message: String) {
+self.searchStatus = self.tracks.isEmpty ? "" : "共 \(self.tracks.count) 首"
+self.searchError = message
+self.toastMessage(message)
+}
+private static func describeResolveError(_ error: Error) -> String {
+if let resolveError = error as? TrackResolveError {
+return resolveError.errorDescription ?? "未找到严格匹配音源"
+}
+return describe(error)
+}
+private func handle(_ event: SearchEvent) {
+switch event {
+case .result(let track):
+tracks.append(track)
+searchStatus = "已找到 \(tracks.count) 首…"
+case .sourceStart(let id):
+activeSourceIDs.insert(id)
+case .sourceDone(let id):
+activeSourceIDs.remove(id)
+case .sourceError(let id, _):
+activeSourceIDs.remove(id)
+case .done(let count):
+searchStatus = count > 0 ? "共 \(count) 首" : "没有找到结果"
+}
+}
+func select(_ track: Track) {
+if track.isPlaylistPlaceholder {
+resolveAndPlay(track)
+return
+}
+if currentTrack?.token == track.token {
+togglePlayPause()
+} else {
+play(track)
+}
+}
+private func playOrResolve(_ track: Track) {
+if track.isPlaylistPlaceholder {
+resolveAndPlay(track)
+} else {
+play(track)
+}
+}
+func play(_ track: Track) {
+if isStandalone {
+playLocal(track)
+return
+}
+isOfflineFilePlayback = false
+guard let base = baseURL else {
+toastMessage("服务器地址无效")
+return
+}
+configureAudioSession()
+recoveryTask?.cancel()
+recoveryTask = nil
+recoveryInFlight = false
+recoveryAttempts = 0
+recoveryGeneration += 1
+currentTrack = track
+currentToken = track.token
+currentQualityLabel = track.qualityLabel.isEmpty
+? (track.lossless ? "无损" : track.ext.uppercased())
+: track.qualityLabel
+playbackError = nil
+currentTime = 0
+duration = 0
+lyrics = []
+currentLyricIndex = -1
+loadLyrics(token: track.token)
+loadArtwork(track: track)
+stream(token: track.token, url: base.appendingPathComponent("api/stream/\(track.token)"), startAt: 0, play: true)
+updateNowPlaying()
+}
+private func playLocal(_ track: Track) {
+configureAudioSession()
+localStreamTask?.cancel()
+localStreamTask = nil
+recoveryTask?.cancel()
+recoveryTask = nil
+recoveryInFlight = false
+recoveryAttempts = 0
+recoveryGeneration += 1
+isOfflineFilePlayback = false
+if track.token.hasPrefix(LocalFileLibrary.tokenPrefix) {
+if let fileURL = LocalFileLibrary.shared.fileURL(forTrackToken: track.token) {
+isOfflineFilePlayback = true
+applyLocalTrack(track)
+loadLyrics(token: track.token, offlineLyric: localFileLyric(token: track.token))
+loadArtwork(track: track)
+stream(token: track.token, url: fileURL, startAt: 0, play: true)
+updateNowPlaying()
+return
+}
+}
+if let offline = DownloadStore.shared.offlineTrack(for: track), let fileURL = DownloadStore.shared.localFileURL(for: track) {
+isOfflineFilePlayback = true
+applyLocalTrack(offline)
+loadLyrics(token: offline.token, offlineLyric: DownloadStore.shared.lyricText(for: track))
+loadArtwork(track: offline)
+stream(token: offline.token, url: fileURL, startAt: 0, play: true)
+updateNowPlaying()
+return
+}
+applyLocalTrack(track)
+loadLyrics(token: track.token)
+loadArtwork(track: track)
+startLocalStream(token: track.token, startAt: 0, play: true)
+updateNowPlaying()
+}
+private func localFileLyric(token: String) -> String? {
+guard token.hasPrefix(LocalFileLibrary.tokenPrefix) else { return nil }
+let id = String(token.dropFirst(LocalFileLibrary.tokenPrefix.count))
+guard let item = LocalFileLibrary.shared.items.first(where: { $0.id == id }) else { return nil }
+return LocalFileLibrary.shared.lyricText(for: item)
+}
+private func applyLocalTrack(_ track: Track) {
+currentTrack = track
+currentToken = track.token
+currentQualityLabel = track.qualityLabel.isEmpty
+? (track.lossless ? "无损" : track.ext.uppercased())
+: track.qualityLabel
+playbackError = nil
+currentTime = 0
+duration = 0
+lyrics = []
+currentLyricIndex = -1
+}
+private func startLocalStream(token: String, startAt: Double, play shouldPlay: Bool) {
+isOfflineFilePlayback = false
+localStreamTask?.cancel()
+wantsToPlay = shouldPlay
+isBuffering = true
+playbackError = nil
+let quality = preferredQuality
+localStreamTask = Task { [weak self] in
+guard let self else { return }
+do {
+let resolved = try await LocalBackend.shared.resolve(token: token, quality: quality)
+if Task.isCancelled { return }
+guard self.currentToken == token else { return }
+self.recoveryInFlight = false
+self.currentQualityLabel = resolved.qualityLabel
+if let message = resolved.message, !message.isEmpty {
+self.toastMessage(message)
+}
+guard let url = LocalBackend.shared.streamURL(for: token) else {
+throw LocalBackendError.message("本地播放代理尚未就绪")
+}
+self.stream(token: token, url: url, startAt: startAt, play: shouldPlay)
+} catch {
+if Task.isCancelled { return }
+guard self.currentToken == token else { return }
+self.recoveryInFlight = false
+self.isBuffering = false
+self.isPlaying = false
+let message = LocalBackend.message(for: error)
+self.playbackError = message
+self.toastMessage("播放失败：\(message)")
+}
+}
+}
+private func stream(token: String, url: URL, startAt: Double, play shouldPlay: Bool) {
+wantsToPlay = shouldPlay
+let item = AVPlayerItem(url: url)
+installAudioTap?(item) { }
+if player == nil {
+player = AVPlayer()
+player?.automaticallyWaitsToMinimizeStalling = true
+player?.volume = volume
+attachTimeObserver()
+}
+statusCancellable = item.publisher(for: \.status)
+.receive(on: RunLoop.main)
+.sink { [weak self] status in
+guard let self else { return }
+switch status {
+case .readyToPlay:
+self.playbackError = nil
+self.recoveryAttempts = 0
+self.recoveryInFlight = false
+if startAt > 0.5 {
+let target = CMTime(seconds: startAt, preferredTimescale: 600)
+self.player?.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+}
+if shouldPlay { self.player?.play() }
+case .failed:
+let msg = item.error?.localizedDescription ?? "音频加载失败"
+self.playbackError = msg
+self.toastMessage("播放失败：\(msg)")
+self.isBuffering = false
+self.isPlaying = false
+if self.currentToken == token, self.canAttemptRecovery, !self.isOfflineFilePlayback {
+if self.isStandalone {
+self.recoverLocalCurrent()
+} else {
+self.recoverCurrentTrack(reason: "音频链接已失效，正在自动重新搜索续播…")
+}
+}
+default:
+break
+}
+}
+timeControlCancellable = player?.publisher(for: \.timeControlStatus)
+.receive(on: RunLoop.main)
+.sink { [weak self] status in
+guard let self else { return }
+switch status {
+case .playing:
+self.isPlaying = true
+self.isBuffering = false
+case .waitingToPlayAtSpecifiedRate:
+self.isPlaying = true
+self.isBuffering = true
+default:
+self.isPlaying = false
+self.isBuffering = false
+}
+self.updateNowPlaying()
+}
+if let old = endObserver {
+NotificationCenter.default.removeObserver(old)
+}
+endObserver = NotificationCenter.default.addObserver(
+forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
+) { [weak self] _ in
+Task { @MainActor in
+self?.handleTrackEnded()
+}
+}
+player?.replaceCurrentItem(with: item)
+isBuffering = true
+currentTime = startAt
+}
+private func attachTimeObserver() {
+guard let player else { return }
+let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
+timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
+Task { @MainActor in
+guard let self else { return }
+let t = time.seconds
+if t.isFinite {
+self.currentTime = max(0, t)
+}
+if let d = self.player?.currentItem?.duration.seconds, d.isFinite, d > 0 {
+self.duration = d
+}
+self.updateLyricIndex()
+if Date().timeIntervalSince(self.lastNowPlayingPush) > 1.0 {
+self.updateNowPlaying()
+}
+}
+}
+}
+func togglePlayPause() {
+guard let player, player.currentItem != nil else {
+if let first = tracks.first { playOrResolve(first) }
+return
+}
+if player.timeControlStatus == .paused {
+configureAudioSession()
+wantsToPlay = true
+player.play()
+} else {
+pause()
+}
+}
+func pause() {
+wantsToPlay = false
+player?.pause()
+}
+private func resumeIfNeeded() {
+if let player, player.currentItem != nil {
+configureAudioSession()
+wantsToPlay = true
+player.play()
+} else if let first = tracks.first {
+playOrResolve(first)
+}
+}
+func next() {
+guard let current = currentTrack else { return }
+guard let idx = tracks.firstIndex(where: { $0.token == current.token }) else { return }
+if shuffleEnabled && tracks.count > 1 {
+let choices = tracks.indices.filter { $0 != idx }
+if let pick = choices.randomElement() {
+playOrResolve(tracks[pick])
+return
+}
+}
+if idx + 1 < tracks.count {
+playOrResolve(tracks[idx + 1])
+} else if repeatMode == 1, let first = tracks.first {
+playOrResolve(first)
+} else {
+toastMessage("已经是最后一首")
+}
+}
+func previous() {
+if currentTime > 3 {
+seek(to: 0)
+return
+}
+guard let current = currentTrack,
+let idx = tracks.firstIndex(where: { $0.token == current.token }) else {
+seek(to: 0)
+return
+}
+if shuffleEnabled && tracks.count > 1 {
+let choices = tracks.indices.filter { $0 != idx }
