@@ -10,7 +10,7 @@
         return [
             "status": status,
             "headers": headerList,
-            "bodyBase6": body.base64EncodedString(),
+            "bodyBase64": body.base64EncodedString(),
         ]
     }
 
