@@ -14,9 +14,12 @@ let hasLyric: Bool
 let lossless: Bool
 let quality: String
 let qualityLabel: String
+let qqMid: String
+let providerId: String
+let durationMs: Int
 var id: String { token }
 enum CodingKeys: String, CodingKey {
-case token, source, singers, album, ext, duration, lossless, quality
+case token, source, singers, album, ext, duration, lossless, quality, qqMid, providerId, durationMs
 case sourceLabel = "source_label"
 case songName = "song_name"
 case fileSize = "file_size"
@@ -26,7 +29,8 @@ case qualityLabel = "quality_label"
 }
 init(token: String, source: String, sourceLabel: String, songName: String, singers: String,
 album: String, ext: String, fileSize: String, duration: String, coverURL: String,
-hasLyric: Bool, lossless: Bool, quality: String, qualityLabel: String) {
+hasLyric: Bool, lossless: Bool, quality: String, qualityLabel: String,
+qqMid: String = "", providerId: String = "", durationMs: Int = 0) {
 self.token = token
 self.source = source
 self.sourceLabel = sourceLabel
@@ -41,6 +45,9 @@ self.hasLyric = hasLyric
 self.lossless = lossless
 self.quality = quality
 self.qualityLabel = qualityLabel
+self.qqMid = qqMid
+self.providerId = providerId
+self.durationMs = durationMs
 }
 init(from decoder: Decoder) throws {
 let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -58,13 +65,22 @@ hasLyric = (try? c.decode(Bool.self, forKey: .hasLyric)) ?? false
 lossless = (try? c.decode(Bool.self, forKey: .lossless)) ?? false
 quality = (try? c.decode(String.self, forKey: .quality)) ?? ""
 qualityLabel = (try? c.decode(String.self, forKey: .qualityLabel)) ?? ""
+qqMid = (try? c.decode(String.self, forKey: .qqMid)) ?? ""
+providerId = (try? c.decode(String.self, forKey: .providerId)) ?? ""
+durationMs = (try? c.decode(Int.self, forKey: .durationMs)) ?? 0
+}
+var durationSeconds: Int {
+if durationMs > 0 { return durationMs / 1000 }
+let parts = duration.split(separator: ":")
+if parts.count == 2, let m = Int(parts[0]), let sec = Int(parts[1]) { return m * 60 + sec }
+return 0
 }
 }
 struct SourceInfo: Decodable, Identifiable, Hashable, Sendable {
 let id: String
 let label: String
 let short: String
-let isDefault: Bool
+letisDefault: Bool
 enum CodingKeys: String, CodingKey {
 case id, label, short
 case isDefault = "default"
@@ -116,18 +132,20 @@ let artists: [String]
 let album: String
 let durationMs: Int
 let coverURL: String
+let qqMid: String
 var id: String { "\(title)|\(artists.joined(separator: "/"))|\(album)|\(durationMs)" }
 enum CodingKeys: String, CodingKey {
-case title, artists, album
+case title, artists, album, qqMid
 case durationMs = "duration_ms"
 case coverURL = "cover_url"
 }
-init(title: String, artists: [String], album: String, durationMs: Int, coverURL: String) {
+init(title: String, artists: [String], album: String, durationMs: Int, coverURL: String, qqMid: String = "") {
 self.title = title
 self.artists = artists
 self.album = album
 self.durationMs = durationMs
 self.coverURL = coverURL
+self.qqMid = qqMid
 }
 init(from decoder: Decoder) throws {
 let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -144,6 +162,7 @@ artists = []
 album = (try? c.decode(String.self, forKey: .album)) ?? ""
 durationMs = (try? c.decode(Int.self, forKey: .durationMs)) ?? 0
 coverURL = (try? c.decode(String.self, forKey: .coverURL)) ?? ""
+qqMid = (try? c.decode(String.self, forKey: .qqMid)) ?? ""
 }
 var durationText: String {
 guard durationMs > 0 else { return "" }
@@ -190,5 +209,8 @@ hasLyric = false
 lossless = false
 quality = ""
 qualityLabel = ""
+qqMid = playlistItem.qqMid
+providerId = playlistItem.qqMid.isEmpty ? "" : "qq"
+durationMs = playlistItem.durationMs
 }
 }
