@@ -123,7 +123,6 @@ struct PlaylistImportView: View {
     }
 
     private var submitButton: some View {
-        let fillColor = Theme.accent.opacity(canSubmit ? 1 : 0.45)
         return Button {
             let raw = link
             Task {
@@ -143,7 +142,7 @@ struct PlaylistImportView: View {
             .foregroundStyle(Theme.ink)
             .padding(.horizontal, 18)
             .padding(.vertical, 10)
-            .background(Capsule().fill(fillColor))
+            .background(Capsule().fill(Theme.accent).opacity(canSubmit ? 1 : 0.45))
         }
         .buttonStyle(.plain)
         .disabled(!canSubmit)
@@ -206,7 +205,7 @@ struct PlaylistImportView: View {
         } label: {
             HStack {
                 Image(systemName: active ? "checkmark.circle.fill" : "music.note")
-                    .foregroundStyle(active ? Theme.accent : Theme.subtext)
+                    .foregroundStyle(active ? Theme.amber : Theme.subtext)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(playlist.name)
                         .font(.system(size: 14, weight: .semibold, design: .rounded))
