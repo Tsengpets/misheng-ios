@@ -254,4 +254,3 @@ enum QQDailyError: LocalizedError {
             let rid = try await fetchTodayRid()
             let songs = try await fetchPlaylistSongs(disstid: rid)
             guard !songs.isEmpty else {
-                throw QQDailyError.message("今日私享�
