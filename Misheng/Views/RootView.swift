@@ -1,8 +1,19 @@
 import SwiftUI
 struct RootView: View {
 @EnvironmentObject var store: PlayerStore
+@EnvironmentObject var library: PlaylistLibraryStore
+@EnvironmentObject var downloads: DownloadStore
+@EnvironmentObject var daily: QQDailyService
+@EnvironmentObject var localFiles: LocalFileLibrary
 @State private var showSettings = false
 @State private var showPlaylistImport = false
+@State private var showDownloads = false
+@State private var showDaily = false
+@State private var showPlaylistTools = false
+@State private var showLocalFiles = false
+@State private var showSourceHealth = false
+@State private var showSourceRules = false
+@State private var showSync = false
 @FocusState private var searchFocused: Bool
 var body: some View {
 ZStack {
@@ -32,6 +43,43 @@ SettingsView()
 .sheet(isPresented: $showPlaylistImport) {
 PlaylistImportView()
 .environmentObject(store)
+.environmentObject(library)
+.environmentObject(downloads)
+}
+.sheet(isPresented: $showDownloads) {
+DownloadsView()
+.environmentObject(store)
+.environmentObject(downloads)
+}
+.sheet(isPresented: $showDaily) {
+QQDailyView()
+.environmentObject(store)
+.environmentObject(library)
+.environmentObject(daily)
+}
+.sheet(isPresented: $showPlaylistTools) {
+PlaylistToolsView()
+.environmentObject(store)
+.environmentObject(library)
+.environmentObject(downloads)
+}
+.sheet(isPresented: $showLocalFiles) {
+LocalFilesView()
+.environmentObject(store)
+.environmentObject(localFiles)
+}
+.sheet(isPresented: $showSourceHealth) {
+SourceHealthView()
+.environmentObject(store)
+}
+.sheet(isPresented: $showSourceRules) {
+SourceUpdateView()
+.environmentObject(store)
+}
+.sheet(isPresented: $showSync) {
+SyncView()
+.environmentObject(store)
+.environmentObject(library)
 }
 .fullScreenCover(isPresented: $store.showNowPlaying) {
 NowPlayingView()
@@ -58,15 +106,16 @@ Text("MISHENG · 随身音源")
 Spacer()
 connectionPill
 Button {
-showPlaylistImport = true
+showDownloads = true
 } label: {
-Image(systemName: "music.note.list")
-.font(.system(size: 15, weight: .semibold))
+Image(systemName: "arrow.down.circle")
+.font(.system(size: 16, weight: .semibold))
 .foregroundStyle(Theme.text.opacity(0.9))
 .frame(width: 38, height: 38)
 .glassCard(cornerRadius: 19)
 }
 .buttonStyle(.plain)
+moreMenu
 Button {
 showSettings = true
 } label: {
@@ -81,6 +130,25 @@ Image(systemName: "gearshape.fill")
 .padding(.horizontal, 18)
 .padding(.top, 8)
 .padding(.bottom, 12)
+}
+private var moreMenu: some View {
+Menu {
+Button { showDaily = true } label: { Label("QQ 日推", systemImage: "calendar.badge.clock") }
+Button { showPlaylistImport = true } label: { Label("导入歌单 / 同步", systemImage: "square.and.arrow.down") }
+Button { showPlaylistTools = true } label: { Label("歌单管理", systemImage: "music.note.list") }
+Button { showLocalFiles = true } label: { Label("本地文件", systemImage: "folder") }
+Divider()
+Button { showSourceHealth = true } label: { Label("音源健康与优先级", systemImage: "waveform.path.ecg") }
+Button { showSourceRules = true } label: { Label("音源规则热更新", systemImage: "arrow.triangle.2.circlepath") }
+Button { showSync = true } label: { Label("云端双向同步", systemImage: "icloud") }
+} label: {
+Image(systemName: "ellipsis.circle")
+.font(.system(size: 16, weight: .semibold))
+.foregroundStyle(Theme.text.opacity(0.9))
+.frame(width: 38, height: 38)
+.glassCard(cornerRadius: 19)
+}
+.buttonStyle(.plain)
 }
 private var connectionPill: some View {
 Button {
@@ -254,6 +322,11 @@ noResultState
 } else {
 ScrollView {
 LazyVStack(spacing: 10) {
+if !store.displayGroups.isEmpty {
+ForEach(store.displayGroups) { group in
+SearchResultRow(group: group)
+}
+} else {
 ForEach(store.tracks) { track in
 TrackRow(track: track,
 isCurrent: store.currentTrack?.token == track.token,
@@ -261,6 +334,7 @@ isPlaying: store.isPlaying && store.currentTrack?.token == track.token)
 .onTapGesture {
 searchFocused = false
 store.select(track)
+}
 }
 }
 }

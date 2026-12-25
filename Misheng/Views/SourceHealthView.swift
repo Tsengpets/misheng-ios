@@ -45,7 +45,7 @@ struct SourceHealthView: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Theme.text)
-                    .frame(width: 34, height, 34)
+                    .frame(width: 34, height: 34)
                     .glassCard(cornerRadius: 17)
             }
             .buttonStyle(.plain)
@@ -70,7 +70,7 @@ struct SourceHealthView: View {
 
     private var sourceListCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(Array(order.enumerated()), id: \. element) { entry in
+            ForEach(Array(order.enumerated()), id: \.element) { entry in
                 sourceRow(id: entry.element, index: entry.offset)
             }
         }

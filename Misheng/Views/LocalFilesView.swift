@@ -156,7 +156,7 @@ struct LocalFilesView: View {
                 .font(.system(size: 14, weight: .semibold, design: .rounded))
                 .foregroundStyle(Theme.text)
             Text("点击上方「从文件 App 导入音频」，选择音乐文件即可。")
-                .font(.system(size: 12.5, weight: .medium, design: . rounded))
+                .font(.system(size: 12.5, weight: .medium, design: .rounded))
                 .foregroundStyle(Theme.subtext)
                 .multilineTextAlignment(.center)
         }

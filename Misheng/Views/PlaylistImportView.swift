@@ -4,8 +4,10 @@ import UIKit
 struct PlaylistImportView: View {
     @EnvironmentObject var store: PlayerStore
     @EnvironmentObject var library: PlaylistLibraryStore
+    @EnvironmentObject var downloads: DownloadStore
     @Environment(\.dismiss) private var dismiss
     @State private var link: String = ""
+    @State private var showTools = false
 
     var body: some View {
         ZStack {
@@ -20,10 +22,17 @@ struct PlaylistImportView: View {
                     if !library.playlists.isEmpty {
                         playlistsCard
                     }
+                    manageCard
                 }
                 .padding(.horizontal, 18)
                 .padding(.bottom, 30)
             }
+        }
+        .sheet(isPresented: $showTools) {
+            PlaylistToolsView()
+                .environmentObject(store)
+                .environmentObject(library)
+                .environmentObject(downloads)
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
@@ -55,7 +64,7 @@ struct PlaylistImportView: View {
 
     private var importHint: String {
         if store.isStandalone {
-            return "支持网易云 / QQ 音乐公开歌单链接；也支持电脑导出的 JSON 歌单包直链（含日推、日推汇总），导入后会保存在手机本地，可随时一键刷新同步。可读版 .md 清单不能导入。"
+            return "支持网易云 / QQ 音乐公开歌单链接（导入后写入本机歌单库并持久化）；也支持电脑导出的 JSON 歌单包直链（含日推、日推汇总），导入后会保存在手机本地，可随时一键刷新同步。可读版 .md 清单不能导入。"
         }
         return "支持 网易云音乐 / QQ音乐 / 酷我音乐 / 咪咕音乐 的公开歌单链接。导入后歌单会出现在首页列表，点歌曲自动匹配可用音源并播放。"
     }
@@ -221,6 +230,28 @@ struct PlaylistImportView: View {
                     .foregroundStyle(Theme.subtext.opacity(0.6))
             }
             .padding(.vertical, 7)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var manageCard: some View {
+        Button {
+            showTools = true
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.amber)
+                Text("歌单管理：新建 / 重命名 / 排序 / 体检修复 / 整单下载")
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Theme.text)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Theme.subtext.opacity(0.6))
+            }
+            .padding(16)
+            .glassCard(cornerRadius: 22)
         }
         .buttonStyle(.plain)
     }

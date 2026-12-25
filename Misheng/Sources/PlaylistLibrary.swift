@@ -20,6 +20,15 @@ final class PlaylistLibraryStore: ObservableObject {
             return false
         }
         if PlaylistPackageLoader.isPublicPlaylistLink(link) {
+            if player.isStandalone {
+                if let saved = await importPublicPlaylistAsLocal(url: link, in: player) {
+                    open(id: saved.id, in: player)
+                    player.toastMessage("已导入并保存歌单「\(saved.name)」，共 \(saved.tracks.count) 首")
+                    return true
+                }
+                if errorMessage == nil { errorMessage = player.playlistImportError }
+                return false
+            }
             let ok = await player.importPlaylist(url: link)
             if !ok { errorMessage = player.playlistImportError }
             return ok
@@ -75,6 +84,7 @@ final class PlaylistLibraryStore: ObservableObject {
             Track(localTrack: item, index: index)
         }
         player.tracks = list
+        player.searchGroups = []
         player.hasSearched = true
         player.searchError = nil
         player.searchStatus = "「\(playlist.name)」共 \(list.count) 首 · 点歌曲自动匹配音源"
@@ -348,8 +358,11 @@ extension Track {
         duration = localTrack.durationText
         coverURL = localTrack.coverURL
         hasLyric = true
-        lossless = localTrack.qqMid.isEmpty
+        lossless = false
         quality = ""
         qualityLabel = ""
+        qqMid = localTrack.qqMid
+        providerId = localTrack.localId
+        durationMs = localTrack.durationMs
     }
 }

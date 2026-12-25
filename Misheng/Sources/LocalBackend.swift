@@ -123,6 +123,32 @@ lock.lock()
 defer { lock.unlock() }
 return infos[token]
 }
+func registerQQTrack(qqMid: String, title: String, artists: String, album: String, durationMs: Int, coverURL: String) -> Track {
+let mid = qqMid.trimmingCharacters(in: .whitespacesAndNewlines)
+let info = LocalTrackInfo(token: newToken(), client: "QQMusicClient", sourceShort: "QQ", sourceLabel: "QQ音乐", songName: title, singers: artists.isEmpty ? "未知艺人" : artists, album: album, durationSeconds: max(0, durationMs / 1000), coverURL: coverURL)
+info.qqMid = mid
+if coverURL.contains("M000") {
+let tail = coverURL.components(separatedBy: "M000").last ?? ""
+let albumMid = tail.components(separatedBy: ".").first ?? ""
+if !albumMid.isEmpty { info.qqAlbumMid = albumMid }
+}
+return register(info)
+}
+func resolveDirectOnly(token: String, quality: String) async throws -> LocalResolvedStream {
+guard let info = info(for: token) else { throw LocalBackendError.message("未找到这首歌的本地信息") }
+let stream = try await resolveDirect(info: info, quality: quality)
+storeResolved(token, stream)
+return stream
+}
+private func searchInfo(client: String, keyword: String) async -> [LocalTrackInfo] {
+switch client {
+case "MiguMusicClient": return (try? await fetchMigu(keyword: keyword)) ?? []
+case "KuwoMusicClient": return (try? await fetchKuwo(keyword: keyword)) ?? []
+case "QQMusicClient": return (try? await fetchQQ(keyword: keyword)) ?? []
+case "NeteaseMusicClient": return (try? await fetchNetease(keyword: keyword)) ?? []
+default: return []
+}
+}
 private func storeResolved(_ token: String, _ stream: LocalResolvedStream) {
 lock.lock()
 resolved[token] = stream
@@ -174,7 +200,10 @@ coverURL: info.coverURL,
 hasLyric: true,
 lossless: lossless,
 quality: "",
-qualityLabel: qualityLabel
+qualityLabel: qualityLabel,
+qqMid: info.qqMid,
+providerId: info.client,
+durationMs: info.durationSeconds * 1000
 )
 }
 private static func label(for client: String) -> String {
@@ -529,16 +558,53 @@ return result
 }
 private func resolveQQ(info: LocalTrackInfo, quality: String) async throws -> LocalResolvedStream {
 guard !info.qqMid.isEmpty else { throw LocalBackendError.message("QQ 歌曲信息缺失") }
+let ruleTemplates = SourceRuleStore.shared.qqResolverTemplates()
+if !ruleTemplates.isEmpty {
+for template in ruleTemplates {
+if let stream = try? await qqRuleResolve(template: template, info: info) {
+return stream
+}
+}
+}
 if let stream = try? await qqXunhuisi(mid: info.qqMid, info: info) {
 return stream
 }
 if let stream = try? await qqCyAPI(mid: info.qqMid, info: info) {
 return stream
 }
-if let stream = try? await qqHK0(mid: info.qqMid) {
+if let stream = try? await qqHK0(mid: info.qqMid, info: info) {
 return stream
 }
 throw LocalBackendError.message("QQ 音乐暂时无法获取播放地址")
+}
+private func qqMetadataMatches(info: LocalTrackInfo, title: String, singers: String, durationSeconds: Int = 0) -> Bool {
+if title.isEmpty && singers.isEmpty { return true }
+let target = TrackIdentity(title: info.songName, artists: TrackMatcher.splitArtists(info.singers), album: info.album, durationMs: info.durationSeconds * 1000, qqMid: info.qqMid, localId: "qq", coverURL: info.coverURL)
+let checkTitle = title.isEmpty ? info.songName : title
+let checkSingers = singers.isEmpty ? info.singers : singers
+let checkDuration = durationSeconds > 0 ? durationSeconds : info.durationSeconds
+return TrackMatcher.score(title: checkTitle, artists: checkSingers, album: info.album, durationSeconds: checkDuration, target: target) != nil
+}
+private func qqRuleResolve(template: String, info: LocalTrackInfo) async throws -> LocalResolvedStream {
+let filled = template.replacingOccurrences(of: "{mid}", with: info.qqMid)
+guard let url = URL(string: filled) else { throw LocalBackendError.message("QQ 规则模板地址无效") }
+let data = try await fetchData(url: url, headers: ["User-Agent": Self.chromeUA, "Referer": "https://y.qq.com/"], timeout: 12)
+let obj = try jsonObject(data)
+let candidates = [str(obj["music_url"]), str(obj["url"]), str(obj["song_play_url_hq"]), str(obj["song_play_url_sq"]), str(obj["song_play_url"])]
+guard let musicURL = candidates.first(where: { $0.hasPrefix("http") }), let result = URL(string: musicURL) else {
+throw LocalBackendError.message("QQ 规则接口没有返回链接")
+}
+let respTitle = cleanText(str(obj["title"]).isEmpty ? str(obj["song_title"]).isEmpty ? str(obj["name"]).isEmpty ? str(obj["song_name"]) : str(obj["name"]) : str(obj["song_title"]) : str(obj["title"]))
+let respSinger = cleanText(str(obj["singer"]).isEmpty ? str(obj["singer_name"]) : str(obj["singer"]))
+guard qqMetadataMatches(info: info, title: respTitle, singers: respSinger, durationSeconds: 0) else {
+throw LocalBackendError.message("QQ 规则接口返回的歌曲与目标不一致")
+}
+if let lyric = obj["lyric"] as? String, !lyric.isEmpty {
+info.lyricText = cleanLRC(lyric)
+}
+let ext = extFromURL(musicURL)
+let label = ext == "flac" ? "无损 FLAC" : (ext == "m4a" ? "高品 AAC" : "高品 MP3")
+return LocalResolvedStream(url: result, headers: ["User-Agent": Self.chromeUA, "Referer": "https://y.qq.com/"], ext: ext, qualityLabel: label, lossless: ext == "flac", message: nil)
 }
 private func extFromURL(_ urlString: String) -> String {
 let lower = urlString.lowercased()
@@ -559,6 +625,11 @@ let musicURL = str(obj["music_url"])
 guard musicURL.hasPrefix("http"), let result = URL(string: musicURL) else {
 throw LocalBackendError.message("QQ 巡回接口没有返回链接")
 }
+let respTitle = cleanText(str(obj["title"]))
+let respSinger = cleanText(str(obj["singer"]))
+guard qqMetadataMatches(info: info, title: respTitle, singers: respSinger, durationSeconds: 0) else {
+throw LocalBackendError.message("QQ 解析返回的歌曲与目标不一致")
+}
 if let lyric = obj["lyric"] as? String, !lyric.isEmpty {
 info.lyricText = cleanLRC(lyric)
 }
@@ -576,6 +647,12 @@ let musicURL = str(obj["url"])
 guard musicURL.hasPrefix("http"), let result = URL(string: musicURL) else {
 throw LocalBackendError.message("QQ cy 接口没有返回链接")
 }
+let respName = cleanText(str(obj["name"]))
+let respArtists = dictList(obj["artists"]).map { cleanText(str($0["name"])) }.filter { !$0.isEmpty }.joined(separator: " / ")
+let respDuration = intValue(obj["duration"])
+guard qqMetadataMatches(info: info, title: respName, singers: respArtists, durationSeconds: respDuration) else {
+throw LocalBackendError.message("QQ cy 接口返回的歌曲与目标不一致")
+}
 if let lyricObj = obj["lyric"] as? [String: Any], let lyric = lyricObj["text"] as? String, !lyric.isEmpty {
 info.lyricText = cleanLRC(lyric)
 }
@@ -583,7 +660,7 @@ let ext = extFromURL(musicURL)
 let label = ext == "flac" ? "无损 FLAC" : (ext == "m4a" ? "高品 AAC" : "高品 MP3")
 return LocalResolvedStream(url: result, headers: ["User-Agent": Self.chromeUA, "Referer": "https://y.qq.com/"], ext: ext, qualityLabel: label, lossless: ext == "flac", message: nil)
 }
-private func qqHK0(mid: String) async throws -> LocalResolvedStream {
+private func qqHK0(mid: String, info: LocalTrackInfo) async throws -> LocalResolvedStream {
 guard let url = makeURL("https://api.hk0.cc/api/qqmusic", [("mid", mid)]) else {
 throw LocalBackendError.message("QQ 解析地址无效")
 }
@@ -592,6 +669,12 @@ let obj = try jsonObject(data)
 let candidates = [str(obj["song_play_url_sq"]), str(obj["song_play_url_hq"]), str(obj["song_play_url"])]
 guard let musicURL = candidates.first(where: { $0.hasPrefix("http") }), let result = URL(string: musicURL) else {
 throw LocalBackendError.message("QQ hk0 接口没有返回链接")
+}
+let respTitle = cleanText(str(obj["song_title"]).isEmpty ? str(obj["song_name"]) : str(obj["song_title"]))
+let respSinger = cleanText(str(obj["singer_name"]))
+let respDuration = intValue(obj["song_play_time"])
+guard qqMetadataMatches(info: info, title: respTitle, singers: respSinger, durationSeconds: respDuration) else {
+throw LocalBackendError.message("QQ hk0 接口返回的歌曲与目标不一致")
 }
 let ext = extFromURL(musicURL)
 let label = ext == "flac" ? "无损 FLAC" : (ext == "m4a" ? "高品 AAC" : "高品 MP3")
@@ -621,27 +704,20 @@ return LocalResolvedStream(url: finalURL, headers: ["User-Agent": Self.chromeUA,
 }
 private func fallbackResolve(info: LocalTrackInfo, quality: String) async throws -> LocalResolvedStream {
 let keyword = "\(info.songName) \(info.singers)".trimmingCharacters(in: .whitespacesAndNewlines)
+let target = TrackIdentity(title: info.songName, artists: TrackMatcher.splitArtists(info.singers), album: info.album, durationMs: info.durationSeconds * 1000, qqMid: info.qqMid, localId: TrackMatcher.normalize(info.client), coverURL: info.coverURL)
+let priority = SourceHealthCenter.shared.priorityOrder()
 var candidates: [LocalTrackInfo] = []
-if let list = try? await fetchMigu(keyword: keyword) { candidates.append(contentsOf: list) }
-if let list = try? await fetchKuwo(keyword: keyword) { candidates.append(contentsOf: list) }
-if let list = try? await fetchQQ(keyword: keyword) { candidates.append(contentsOf: list) }
-let targetName = Self.normalized(info.songName)
-let sorted = candidates.sorted { a, b in
-let am = Self.normalized(a.songName) == targetName
-let bm = Self.normalized(b.songName) == targetName
-return am && !bm
+for client in priority {
+if client == info.client { continue }
+let list = await searchInfo(client: client, keyword: keyword)
+candidates.append(contentsOf: list)
 }
-for candidate in sorted.prefix(10) {
-if Self.normalized(candidate.songName) != targetName { continue }
-if let stream = try? await resolveDirect(info: candidate, quality: quality) {
-var copy = stream
-if copy.message == nil {
-copy = LocalResolvedStream(url: stream.url, headers: stream.headers, ext: stream.ext, qualityLabel: stream.qualityLabel, lossless: stream.lossless, message: "已自动匹配 \(candidate.sourceLabel) 音源")
+guard let candidate = TrackMatcher.pickBest(candidates, target: target, sourcePriority: priority, title: { $0.songName }, artists: { $0.singers }, album: { $0.album }, durationSeconds: { $0.durationSeconds }, providerId: { $0.client }, qqMid: { $0.qqMid }) else {
+throw LocalBackendError.message("未找到《\(info.songName)》- \(info.singers) 的同名同歌手音源，已停止播放以免错配")
 }
-return copy
-}
-}
-throw LocalBackendError.message("未找到可播放的同名音源")
+let stream = try await resolveDirect(info: candidate, quality: quality)
+let message = "已严格匹配 \(candidate.sourceLabel)：\(candidate.songName) - \(candidate.singers)"
+return LocalResolvedStream(url: stream.url, headers: stream.headers, ext: stream.ext, qualityLabel: stream.qualityLabel, lossless: stream.lossless, message: stream.message ?? message)
 }
 private static func normalized(_ text: String) -> String {
 String(text.lowercased().filter { !$0.isWhitespace && !$0.isPunctuation })
@@ -768,7 +844,8 @@ let albumObj = item["album"] as? [String: Any] ?? [:]
 let album = cleanText(str(item["albumname"]).isEmpty ? str(albumObj["name"]) : str(item["albumname"]))
 let albumMid = str(item["albummid"]).isEmpty ? str(albumObj["mid"]) : str(item["albummid"])
 let coverURL = albumMid.isEmpty ? cover : "https://y.gtimg.cn/music/photo_new/T002R300x300M000\(albumMid).jpg"
-return PlaylistTrack(title: title, artists: artists, album: album, durationMs: intValue(item["interval"]) * 1000, coverURL: coverURL)
+let songMid = str(item["songmid"]).isEmpty ? str(item["mid"]) : str(item["songmid"])
+return PlaylistTrack(title: title, artists: artists, album: album, durationMs: intValue(item["interval"]) * 1000, coverURL: coverURL, qqMid: songMid)
 }
 guard !tracks.isEmpty else { throw LocalBackendError.message("QQ 歌单里没有可读取的曲目") }
 return PlaylistParseResult(source: "QQ音乐", name: name, coverURL: cover, description: "", trackCount: tracks.count, tracks: tracks)

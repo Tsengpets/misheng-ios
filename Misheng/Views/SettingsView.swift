@@ -1,8 +1,14 @@
 import SwiftUI
 struct SettingsView: View {
 @EnvironmentObject var store: PlayerStore
+@EnvironmentObject var library: PlaylistLibraryStore
+@EnvironmentObject var downloads: DownloadStore
+@EnvironmentObject var daily: QQDailyService
+@EnvironmentObject var localFiles: LocalFileLibrary
 @Environment(\.dismiss) private var dismiss
 @State private var draftURL: String = ""
+@State private var showSourceHealth = false
+@State private var showSync = false
 var body: some View {
 ZStack {
 Theme.background
@@ -31,6 +37,7 @@ standaloneSection
 } else {
 serverSection
 }
+toolsSection
 usageSection
 aboutSection
 }
@@ -39,6 +46,15 @@ aboutSection
 }
 }
 .presentationDetents([.large])
+.sheet(isPresented: $showSourceHealth) {
+SourceHealthView()
+.environmentObject(store)
+}
+.sheet(isPresented: $showSync) {
+SyncView()
+.environmentObject(store)
+.environmentObject(library)
+}
 .presentationDragIndicator(.visible)
 .presentationBackground(Theme.bgMid)
 .onAppear {
@@ -75,9 +91,10 @@ Label("内置音源 · 独立运行中", systemImage: "bolt.horizontal.circle")
 .font(.system(size: 13, weight: .bold, design: .rounded))
 .foregroundStyle(Theme.amber)
 infoRow("音源", "咪咕音乐 · 网易云音乐 · 酷我音乐 · QQ音乐")
-infoRow("播放", "App 内本地代理转发音频流，支持后台播放、锁屏控制、进度拖动与自动换链续播")
-infoRow("歌单", "支持粘贴网易云音乐、QQ音乐公开歌单链接")
-Text("网易云或 QQ 单曲外链受限时，会自动匹配同名的咪咕 / 酷我 / QQ 音源播放；音质与可用性取决于各平台公开接口。")
+infoRow("播放", "App 内本地代理转发音频流，支持后台播放、锁屏控制、进度拖动与自动换链续播；已下载歌曲离线优先播放")
+infoRow("歌单", "支持粘贴网易云音乐、QQ音乐公开歌单链接与电脑导出的 JSON 歌单包，导入后保存在本机歌单库")
+infoRow("匹配", "严格校验歌名 + 歌手 + 时长；QQ 曲目优先用 songmid 直连解析；找不到严格匹配的音源时提示并跳过，绝不播放同名翻唱")
+Text("音质与可用性取决于各平台公开接口；下载的音频保存在 App 沙盒内，可在「下载与离线」中清理。")
 .font(.system(size: 11.5, weight: .medium, design: .rounded))
 .foregroundStyle(Theme.subtext.opacity(0.85))
 .fixedSize(horizontal: false, vertical: true)
@@ -170,6 +187,47 @@ if bootId.isEmpty { return "已连接觅声后端" }
 if store.backendVersion.isEmpty { return "已连接 · 后端会话 \(bootId.prefix(8))" }
 return "已连接 · 后端 v\(store.backendVersion) · 会话 \(bootId.prefix(8))"
 }
+private var toolsSection: some View {
+VStack(alignment: .leading, spacing: 10) {
+Label("音源与歌单工具", systemImage: "square.grid.2x2")
+.font(.system(size: 13, weight: .bold, design: .rounded))
+.foregroundStyle(Theme.amber)
+toolRow("音源健康与优先级", "查看各音源成功率/延迟/最近错误，调整解析顺序", "waveform.path.ecg") { showSourceHealth = true }
+toolRow("云端歌单双向同步", "Cloudflare Worker + KV，同一份歌单在手机与电脑间同步", "icloud") { showSync = true }
+Text("更多入口：首页右上角「⋯」菜单可打开 QQ 日推、歌单管理、本地文件、音源规则热更新与导入歌单。")
+.font(.system(size: 11.5, weight: .medium, design: .rounded))
+.foregroundStyle(Theme.subtext.opacity(0.85))
+.fixedSize(horizontal: false, vertical: true)
+.padding(.top, 2)
+}
+.padding(16)
+.glassCard(cornerRadius: 22)
+}
+private func toolRow(_ title: String, _ subtitle: String, _ icon: String, action: @escaping () -> Void) -> some View {
+Button(action: action) {
+HStack(spacing: 10) {
+Image(systemName: icon)
+.font(.system(size: 15, weight: .semibold))
+.foregroundStyle(Theme.amber)
+.frame(width: 26)
+VStack(alignment: .leading, spacing: 2) {
+Text(title)
+.font(.system(size: 13.5, weight: .semibold, design: .rounded))
+.foregroundStyle(Theme.text)
+Text(subtitle)
+.font(.system(size: 11, weight: .medium, design: .rounded))
+.foregroundStyle(Theme.subtext)
+.lineLimit(2)
+}
+Spacer(minLength: 0)
+Image(systemName: "chevron.right")
+.font(.system(size: 11, weight: .bold))
+.foregroundStyle(Theme.subtext.opacity(0.6))
+}
+.padding(.vertical, 6)
+}
+.buttonStyle(.plain)
+}
 private var usageSection: some View {
 VStack(alignment: .leading, spacing: 12) {
 Label("怎么用", systemImage: "list.number")
@@ -220,11 +278,11 @@ VStack(alignment: .leading, spacing: 8) {
 Label("关于", systemImage: "info.circle")
 .font(.system(size: 13, weight: .bold, design: .rounded))
 .foregroundStyle(Theme.amber)
-infoRow("应用", "觅声 for iOS 1.2.0（原生 SwiftUI + 内置音源）")
+infoRow("应用", "觅声 for iOS 1.3.0（原生 SwiftUI + 内置音源）")
 infoRow("包标识", "top.izuna.misheng")
 infoRow("播放界面", "Folia Stage 播放舞台（高保真还原 Folia 巨幅歌词、动态几何背景与底部胶囊控制条）")
 infoRow("后端能力", "独立模式内置咪咕 / 网易云 / 酷我 / QQ 直连；电脑模式兼容觅声后端 /api v2")
-Text("当前版本支持搜索、播放、Folia 风格播放舞台、歌词、封面、音质切换与公开歌单导入；不含下载管理、QQ 日推和本地曲库融合（这些功能依赖 Folia 桌面模组的数据与登录态）。")
+Text("1.3.0 新增：严格匹配防错播与 QQ songmid 直连、下载 / 离线缓存、搜索同名同歌手合并与行内切源、音源优先级与健康面板、歌单工具与本地持久化、QQ 日推（扫码 / Cookie 兜底）、本地文件导入播放、音源规则热更新、Cloudflare Worker 云端双向同步。")
 .font(.system(size: 11.5, weight: .medium, design: .rounded))
 .foregroundStyle(Theme.subtext.opacity(0.8))
 .padding(.top, 2)
