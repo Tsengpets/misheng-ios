@@ -55,6 +55,15 @@ jobs:
           if not ok:
               raise SystemExit(1)
           PY
+      - name: Sync shared Swift modules into full project
+        if: steps.check.outputs.go == '1'
+        run: |
+          if [ -f full/project.yml ]; then
+            mkdir -p full/MishengFull/Shared
+            cp Misheng/Sources/*.swift full/MishengFull/Shared/
+            rm -f full/MishengFull/Shared/App.swift
+            ls full/MishengFull/Shared | wc -l
+          fi
       - name: Commit hydrated files
         if: steps.check.outputs.go == '1'
         run: |
