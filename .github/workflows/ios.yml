@@ -1,0 +1,82 @@
+name: Build unsigned IPA
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate app icon
+        run: |
+          set -euo pipefail
+          mkdir -p Misheng/Assets.xcassets/AppIcon.appiconset
+          swift scripts/make_icon.swift Misheng/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+          sips -g pixelWidth -g pixelHeight Misheng/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build
+        id: build
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Misheng.xcodeproj \
+            -scheme Misheng \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build 2>&1 | tee build.log
+
+      - name: Package unsigned IPA
+        if: success()
+        run: |
+          set -euo pipefail
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -n 1)
+          echo "APP=$APP"
+          rm -rf Payload Misheng.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry Misheng.ipa Payload
+          ls -lh Misheng.ipa
+          unzip -l Misheng.ipa | head -n 30
+
+      - name: Publish CI artifacts
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          gh release view ci-latest >/dev/null 2>&1 || \
+            gh release create ci-latest --target "$GITHUB_SHA" --title "CI 最新构建" --prerelease --notes "自动构建：未签名 IPA 与构建日志（workflow run $GITHUB_RUN_NUMBER）"
+          if [ -f build.log ]; then cp build.log build-log.txt; else echo "no build log" > build-log.txt; fi
+          echo "run=$GITHUB_RUN_NUMBER sha=$GITHUB_SHA result=${{ job.status }}" >> build-log.txt
+          gh release upload ci-latest build-log.txt --clobber
+          if [ -f Misheng.ipa ]; then
+            gh release upload ci-latest Misheng.ipa --clobber
+          else
+            gh release delete-asset ci-latest Misheng.ipa -y || true
+          fi
+          echo "release: https://github.com/${{ github.repository }}/releases/tag/ci-latest"
