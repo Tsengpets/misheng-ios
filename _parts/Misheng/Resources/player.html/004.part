@@ -1,0 +1,173 @@
+          <button class="optChip" id="mixChip">混合</button>
+          <button class="optChip" id="coverThemeChip">封面与主题</button>
+          <span class="layerBox"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3l9 5-9 5-9-5 9-5z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M3 13l9 5 9-5" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span>
+        </div>
+      </div>
+
+      <div class="switchRow">
+        <span class="lb">播放页透明背景</span>
+        <button class="switch" id="transparentSwitch" aria-label="透明背景"></button>
+      </div>
+
+      <div class="glass themeSeg">
+        <button class="seg" data-theme="default"><span class="dot"></span>默认</button>
+        <button class="seg on" data-theme="ai"><span class="dot"></span>AI主题</button>
+        <button class="seg" data-theme="custom"><span class="dot"></span>自定义</button>
+        <button class="paletteBtn" id="paletteBtn" aria-label="调色盘">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M12 3a9 9 0 100 18c1.4 0 2-.9 2-1.9 0-.9-.5-1.4-.5-2.3 0-1.1.9-1.8 2-1.8h2.6A4.9 4.9 0 0021 10.9C20.4 6.3 16.6 3 12 3z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="7.6" cy="10" r="1.3" fill="currentColor"/><circle cx="11.5" cy="7.4" r="1.3" fill="currentColor"/><circle cx="15.6" cy="10" r="1.3" fill="currentColor"/></svg>
+        </button>
+      </div>
+
+      <div class="themeRow">
+        <span class="themeName" id="themeName">青芥子夜 Built…</span>
+        <div class="dayNight">
+          <button class="dnBtn" id="dayBtn" aria-label="日">
+            <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.8"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          </button>
+          <button class="dnBtn on" id="nightBtn" aria-label="夜">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+        <button class="aiBtn" id="genAiBtn">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M12 4l1.7 4.6L18 10l-4.3 1.4L12 16l-1.7-4.6L6 10l4.3-1.4L12 4z" fill="currentColor"/></svg>
+          生成AI主题
+        </button>
+        <button class="sortBtn" aria-label="排序">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M7 4v16M7 4L4 7M7 4l3 3M17 20V4M17 20l3-3M17 20l-3-3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <!-- 播放列表 -->
+    <section class="page" id="queuePage"></section>
+
+    <!-- 音质 -->
+    <section class="page" id="qualityPage">
+      <div class="qCard glass" data-q="standard">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none"><path d="M4 10l8-5 8 5M6 10v7h12v-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <div class="qMeta"><div class="qName">标准</div><div class="qDesc">128kbps · 省流量，启动快</div></div>
+        <span class="qCheck"><svg viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.5 4.5L19 7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </div>
+      <div class="qCard glass" data-q="high">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3l2.4 4.9L20 9l-4 3.9.9 5.6L12 15.9l-4.9 2.6L8 12.9 4 9l5.6-1.1L12 3z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span>
+        <div class="qMeta"><div class="qName">高品</div><div class="qDesc">320kbps · 均衡音色，日常推荐</div></div>
+        <span class="qCheck"><svg viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.5 4.5L19 7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </div>
+      <div class="qCard glass" data-q="lossless">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none"><path d="M12 2l2.5 6.5L21 11l-6.5 2.5L12 20l-2.5-6.5L3 11l6.5-2.5L12 2z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span>
+        <div class="qMeta"><div class="qName">无损</div><div class="qDesc">FLAC · 高解析，细节丰富</div></div>
+        <span class="qCheck"><svg viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.5 4.5L19 7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </div>
+    </section>
+  </div>
+
+  <nav id="tabbar" class="glass">
+    <button class="tab" data-tab="cover">封面</button>
+    <button class="tab" data-tab="lyric">歌词</button>
+    <button class="tab on" data-tab="control">控制</button>
+    <button class="tab" data-tab="queue">播放列表</button>
+    <button class="tab" data-tab="quality">音质</button>
+  </nav>
+
+  <div id="minibar" class="glass">
+    <span id="mbIcon">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M9 18V6l10-2v11.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" stroke="currentColor" stroke-width="1.8"/><circle cx="16.5" cy="15.5" r="2.5" stroke="currentColor" stroke-width="1.8"/></svg>
+    </span>
+    <div id="mbMid">
+      <div id="mbTitle">未在播放</div>
+      <div id="mbArtist">—</div>
+      <div id="mbBar"><div id="mbTrack"><div id="mbFill"></div></div></div>
+    </div>
+    <button id="mbPlay" aria-label="播放或暂停">
+      <svg class="iconPlay" viewBox="0 0 24 24"><path d="M7.5 4.8v14.4c0 .8.9 1.3 1.6.9l11-7.2c.6-.4.6-1.3 0-1.7l-11-7.2c-.7-.4-1.6.1-1.6.8z" fill="currentColor"/></svg>
+      <svg class="iconPause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4.2" height="15" rx="1.3" fill="currentColor"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.3" fill="currentColor"/></svg>
+    </button>
+    <button id="mbClose" aria-label="关闭">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+
+  <div id="scrim"></div>
+  <section id="sheet" class="glass">
+    <div id="sheetGrab"></div>
+    <div id="sheetTitle"></div>
+    <div id="sheetOpts"></div>
+  </section>
+
+  <div id="toast"></div>
+  <div id="aiFlash"></div>
+</div>
+
+<script>
+(function () {
+'use strict';
+
+/* ============================== state ============================== */
+var LS_KEY = 'misheng.stage.';
+function lsGet(k, d) {
+  try { var v = localStorage.getItem(LS_KEY + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; }
+}
+function lsSet(k, v) {
+  try { localStorage.setItem(LS_KEY + k, JSON.stringify(v)); } catch (e) {}
+}
+
+var state = {
+  track: null, playing: false, buffering: false, time: 0, duration: 0,
+  lyrics: [], lyricIndex: -1, preferredQuality: lsGet('quality', 'high'),
+  shuffle: false, repeatMode: Number(lsGet('repeat', 0)) || 0, lyricsLoading: false,
+  cover: '',
+  volume: lsGet('volume', 0.8),
+  smartTransition: lsGet('smartTransition', true),
+  audioEffect: lsGet('audioEffect', 'off'),
+  scene: lsGet('scene', 'off'),
+  lyricStyle: lsGet('lyricStyle', 'firework'),
+  bgType: lsGet('bgType', 'fade'),
+  transparentBg: !!lsGet('transparentBg', false),
+  themeMode: lsGet('themeMode', 'ai'),
+  themeId: lsGet('themeId', 'qingga-ziye'),
+  themeLight: !!lsGet('themeLight', false),
+  playlists: [], queue: [], currentIndex: -1,
+  favorite: false,
+  currentTab: lsGet('tab', 'control'),
+  lowPower: false,
+  spectrum: new Array(32).fill(0.3),
+  palette: null
+};
+
+var AUDIO_EFFECTS = [
+  { id: 'off', label: '关闭' },
+  { id: 'live', label: '现场' },
+  { id: 'vocal', label: '人声' },
+  { id: 'studio', label: '录音室' },
+  { id: 'bass', label: '低音增强' }
+];
+var SCENES = [
+  { id: 'off', label: '关' },
+  { id: 'rain', label: '雨夜' },
+  { id: 'sunset', label: '落日' },
+  { id: 'neon', label: '霓虹' }
+];
+var BG_TYPES = [
+  { id: 'fade', label: '隐现' },
+  { id: 'cover', label: '封面' },
+  { id: 'blur', label: '模糊' }
+];
+var LYRIC_STYLES = [
+  { id: 'firework', label: '花火' },
+  { id: 'standard', label: '标准' }
+];
+var THEMES = [
+  { id: 'default', label: '默认' },
+  { id: 'ai', label: 'AI主题' },
+  { id: 'custom', label: '自定义' }
+];
+var REPEAT_LABEL = ['关闭循环', '列表循环', '单曲循环'];
+var lastSpectrumAt = 0;
+var spectrumNative = false;
+
+/* ============================== helpers ============================== */
+function $(id) { return document.getElementById(id); }
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+function fmt(sec) {
+  if (!isFinite(sec) || sec < 0) sec = 0;
+  var s = Math.floor(sec), m = Math.floor(s / 60), r = s % 60;
