@@ -4,11 +4,13 @@ import SwiftUI
 struct MishengApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var store = PlayerStore()
+    @StateObject private var library = PlaylistLibraryStore()
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(store)
+                .environmentObject(library)
                 .preferredColorScheme(.dark)
                 .tint(Theme.amber)
                 .onChange(of: scenePhase) { _, phase in

@@ -3,6 +3,7 @@ import UIKit
 
 struct PlaylistImportView: View {
     @EnvironmentObject var store: PlayerStore
+    @EnvironmentObject var library: PlaylistLibraryStore
     @Environment(\.dismiss) private var dismiss
     @State private var link: String = ""
 
@@ -68,17 +69,17 @@ struct PlaylistImportView: View {
                             Button {
                                 let raw = link
                                 Task {
-                                    let ok = await store.importFromLink(url: raw)
+                                    let ok = await library.importFromLink(url: raw, player: store)
                                     if ok { dismiss() }
                                 }
                             } label: {
                                 HStack(spacing: 6) {
-                                    if store.isImportingPlaylist {
+                                    if busy {
                                         ProgressView()
                                             .controlSize(.mini)
                                             .tint(Theme.ink)
                                     }
-                                    Text(store.isImportingPlaylist ? "正在导入…" : "导入 / 同步")
+                                    Text(busy ? "正在导入…" : "导入 / 同步")
                                         .font(.system(size: 14, weight: .bold, design: .rounded))
                                 }
                                 .foregroundStyle(Theme.ink)
@@ -89,7 +90,7 @@ struct PlaylistImportView: View {
                             .buttonStyle(.plain)
                             .disabled(!canSubmit)
                         }
-                        if let err = store.playlistImportError, !err.isEmpty {
+                        if let err = library.errorMessage, !err.isEmpty {
                             Text(err)
                                 .font(.system(size: 12, weight: .semibold, design: .rounded))
                                 .foregroundStyle(Color.red.opacity(0.9))
@@ -99,18 +100,18 @@ struct PlaylistImportView: View {
                     .padding(16)
                     .glassCard(cornerRadius: 22)
 
-                    if !store.playlistPackageURL.isEmpty {
+                    if !library.packageURL.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
                             Label("上次同步的歌单包", systemImage: "arrow.triangle.2.circlepath")
                                 .font(.system(size: 13, weight: .bold, design: .rounded))
                                 .foregroundStyle(Theme.amber)
-                            Text(store.playlistPackageURL)
+                            Text(library.packageURL)
                                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                                 .foregroundStyle(Theme.subtext)
                                 .lineLimit(2)
                             Button {
                                 Task {
-                                    let ok = await store.refreshPlaylistPackage()
+                                    let ok = await library.refresh(player: store)
                                     if ok { dismiss() }
                                 }
                             } label: {
@@ -125,25 +126,25 @@ struct PlaylistImportView: View {
                                 .background(Capsule().fill(Color.white.opacity(0.08)))
                             }
                             .buttonStyle(.plain)
-                            .disabled(store.isImportingPlaylist)
+                            .disabled(busy)
                         }
                         .padding(16)
                         .glassCard(cornerRadius: 22)
                     }
 
-                    if !store.localPlaylists.isEmpty {
+                    if !library.playlists.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
-                            Label("手机里的歌单（\(store.localPlaylists.count)）", systemImage: "music.note.list")
+                            Label("手机里的歌单（\(library.playlists.count)）", systemImage: "music.note.list")
                                 .font(.system(size: 13, weight: .bold, design: .rounded))
                                 .foregroundStyle(Theme.amber)
-                            ForEach(store.localPlaylists) { playlist in
+                            ForEach(library.playlists) { playlist in
                                 Button {
-                                    store.openPlaylist(id: playlist.id)
+                                    library.open(id: playlist.id, in: store)
                                     dismiss()
                                 } label: {
                                     HStack {
-                                        Image(systemName: store.activePlaylistID == playlist.id ? "checkmark.circle.fill" : "music.note")
-                                            .foregroundStyle(store.activePlaylistID == playlist.id ? Theme.accent : Theme.subtext)
+                                        Image(systemName: library.activePlaylistID == playlist.id ? "checkmark.circle.fill" : "music.note")
+                                            .foregroundStyle(library.activePlaylistID == playlist.id ? Theme.accent : Theme.subtext)
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(playlist.name)
                                                 .font(.system(size: 14, weight: .semibold, design: .rounded))
@@ -175,11 +176,15 @@ struct PlaylistImportView: View {
         .presentationDragIndicator(.visible)
         .presentationBackground(Theme.bgMid)
         .onAppear {
-            store.playlistImportError = nil
+            library.errorMessage = nil
         }
     }
 
+    private var busy: Bool {
+        library.isSyncing || store.isImportingPlaylist
+    }
+
     private var canSubmit: Bool {
-        !store.isImportingPlaylist && !link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !busy && !link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }
