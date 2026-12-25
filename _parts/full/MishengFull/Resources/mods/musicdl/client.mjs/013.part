@@ -1,0 +1,198 @@
+                    <div class="md-setting-main"><div class="md-setting-name">${online ? '已连接 · 127.0.0.1:5098' : (panel.serverStatus === 'offline' ? '未连接' : '正在连接…')}</div><div class="md-setting-sub">随应用启动的本地 Go 音乐服务，缓存与播放数据只在手机本地流转</div></div>
+                    <button class="md-setting-btn" data-act="retry-server">检测</button>
+                </div>
+            </div>
+            <div class="md-sheet-section">
+                <p class="md-sheet-label">更新与维护</p>
+                <div class="md-setting-row">
+                    <span class="md-setting-mark" style="--mark-color:#f4f4f5">${icon('package', 15)}</span>
+                    <div class="md-setting-main"><div class="md-setting-name">热更新包</div><div class="md-setting-sub">${esc(hfLabel)} · 导入 zip 自动更新界面与音源规则</div></div>
+                    <button class="md-setting-btn" data-act="import-update" ${panel.updateImporting ? 'disabled' : ''}>${panel.updateImporting ? '导入中…' : '导入'}</button>
+                </div>
+                <p class="md-sheet-sub" style="margin:9px 0 0">选择 musicdl 更新包（zip）即可，无需覆盖安装 APK；导入完成后界面会自动刷新。</p>
+            </div>
+            <div class="md-sheet-section">
+                <p class="md-sheet-label">搜索记录</p>
+                <div class="md-setting-row">
+                    <div class="md-setting-main"><div class="md-setting-name">最近搜索</div><div class="md-setting-sub">${panel.history.length ? esc(panel.history.slice(0, 3).join(' · ')) : '暂时还没有记录'}</div></div>
+                    <button class="md-setting-btn" data-act="clear-history">清空</button>
+                </div>
+            </div>
+            <div class="md-settings-foot">musicdl ${esc(serverVersion)} · Folia 本地音乐 · 支持整单缓存与离线播放</div>
+        </div>`;
+    }
+    return '';
+}
+
+function renderSheet() {
+    if (!panel.mounted) return;
+    const layer = panel.refs.sheetLayer;
+    if (!layer) return;
+    if (!panel.sheet) {
+        layer.hidden = true;
+        layer.innerHTML = '';
+        return;
+    }
+    layer.hidden = false;
+    layer.innerHTML = `<div class="md-sheet-backdrop" data-act="close-sheet"></div>${sheetHtml()}`;
+}
+
+function toast(message, type = 'info') {
+    if (!panel.mounted || !panel.refs.toastLayer) return;
+    const el = document.createElement('div');
+    el.className = 'md-toast';
+    el.dataset.type = type;
+    el.textContent = String(message || '');
+    panel.refs.toastLayer.appendChild(el);
+    while (panel.refs.toastLayer.children.length > 3) panel.refs.toastLayer.firstElementChild.remove();
+    setTimeout(() => {
+        try {
+            el.style.opacity = '0';
+            el.style.transform = 'translateY(5px)';
+            el.style.transition = 'opacity .2s ease, transform .2s ease';
+            setTimeout(() => el.remove(), 230);
+        } catch { el.remove(); }
+    }, 2700);
+}
+
+// ---------------------------------------------------------------------------
+// Actions
+// ---------------------------------------------------------------------------
+
+function addHistory(query) {
+    const q = String(query || '').trim();
+    if (!q) return;
+    panel.history = [q, ...panel.history.filter((item) => item !== q)].slice(0, 6);
+    persistSettings();
+}
+
+function updatePlayBusy() {
+    if (!panel.mounted || !panel.root) return;
+    panel.root.querySelectorAll('[data-play-key]').forEach((btn) => {
+        const busy = panel.playBusyKey === btn.dataset.playKey;
+        btn.classList.toggle('is-busy', busy);
+        if (btn.classList.contains('md-play-btn')) btn.innerHTML = busy ? spinnerSvg(15) : icon('play', 15);
+    });
+}
+
+function updateSongDownloadButtons() {
+    if (!panel.mounted || !panel.root) return;
+    panel.root.querySelectorAll('[data-dl-key]').forEach((btn) => {
+        const key = btn.dataset.dlKey;
+        const dto = dtoRegistry.get(key);
+        if (!dto) return;
+        const cachedItem = findCachedLibraryForDto(dto);
+        const task = findTaskForDto(dto) || (cachedItem ? { status: 'done' } : null);
+        const busy = panel.dlRequestKeys.has(key);
+        btn.innerHTML = downloadBtnInner(task, busy);
+        btn.disabled = busy;
+        btn.classList.toggle('is-done', Boolean(task && task.status === 'done'));
+        btn.classList.toggle('is-error', Boolean(task && task.status === 'error'));
+    });
+}
+
+function setView(view, doScroll = true) {
+    if (!['search', 'downloads', 'playlist'].includes(view)) view = 'search';
+    panel.view = view;
+    if (!panel.mounted) return;
+    const { refs } = panel;
+    if (refs.viewSearch) refs.viewSearch.hidden = view !== 'search';
+    if (refs.viewDownloads) refs.viewDownloads.hidden = view !== 'downloads';
+    if (refs.viewPlaylist) refs.viewPlaylist.hidden = view !== 'playlist';
+    panel.root.querySelectorAll('.md-tab').forEach((btn) => {
+        const active = btn.dataset.view === view;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    if (doScroll && refs.scroll) refs.scroll.scrollTop = 0;
+    if (view === 'downloads') {
+        renderDownloadsBody();
+        if (panel.serverStatus === 'online') refreshDownloads();
+    }
+    if (view === 'playlist') renderPlaylistResult();
+}
+
+function selectSource(source) {
+    if (!REMOTE_SOURCES.includes(source) || panel.source === source) return;
+    panel.source = source;
+    persistSettings();
+    renderSourceChips();
+    renderQualityPill();
+    if (panel.query) doSearch();
+    else renderSearchBody();
+}
+
+async function doSearch(queryOverride) {
+    if (!panel.mounted) return;
+    const input = panel.refs.searchInput;
+    const q = String(queryOverride !== undefined ? queryOverride : (input ? input.value : panel.draftQuery)).trim();
+    if (!q) {
+        toast('先输入歌名或歌手');
+        if (input) input.focus();
+        return;
+    }
+    panel.draftQuery = q;
+    if (input) input.value = q;
+    updateSearchClear();
+    panel.query = q;
+    panel.searchLoading = true;
+    panel.searchError = '';
+    panel.results = [];
+    panel.searchSeq += 1;
+    const seq = panel.searchSeq;
+    addHistory(q);
+    renderSearchBody();
+    const ok = await ensureServer();
+    if (!panel.mounted || seq !== panel.searchSeq) return;
+    if (!ok) {
+        panel.searchLoading = false;
+        panel.searchError = '本地音乐服务还没有启动完成，请稍后重试';
+        renderSearchBody();
+        return;
+    }
+    const source = panel.source;
+    try {
+        const data = await api(`/api/search?source=${encodeURIComponent(source)}&q=${encodeURIComponent(q)}&limit=30`, { timeoutMs: 30000 });
+        if (!panel.mounted || seq !== panel.searchSeq) return;
+        panel.results = (data.songs || []).map(cacheDto);
+        panel.searchLoading = false;
+        renderSearchBody();
+    } catch (error) {
+        if (!panel.mounted || seq !== panel.searchSeq) return;
+        panel.searchLoading = false;
+        panel.searchError = error.message || '搜索失败，请稍后重试';
+        renderSearchBody();
+    }
+}
+
+function clearSearch() {
+    panel.draftQuery = '';
+    panel.query = '';
+    panel.results = [];
+    panel.searchError = '';
+    panel.searchLoading = false;
+    panel.searchSeq += 1;
+    if (panel.refs.searchInput) {
+        panel.refs.searchInput.value = '';
+        panel.refs.searchInput.focus();
+    }
+    updateSearchClear();
+    renderSearchBody();
+}
+
+async function startDownload(dto) {
+    if (!dto || dto.source === 'local') return;
+    const key = `${dto.source}|${dto.id}`;
+    if (panel.dlRequestKeys.has(key)) return;
+    const quality = qualityFor(dto.source);
+    const existing = findTaskForDto(dto);
+    const cachedItem = findCachedLibraryForDto(dto);
+    if (existing && existing.status === 'done' && existing.quality === quality) { toast('这首歌已经下载好了'); return; }
+    if (cachedItem && cachedItem.quality === quality) { toast('这首歌已经缓存好了'); return; }
+    if (existing && (existing.status === 'queued' || existing.status === 'downloading')) { toast('已经在下载队列里了'); return; }
+    panel.dlRequestKeys.add(key);
+    updateSongDownloadButtons();
+    try {
+        const label = qualityLabelOf(dto.source, quality);
+        const data = await api('/api/download', {
+            method: 'POST',
