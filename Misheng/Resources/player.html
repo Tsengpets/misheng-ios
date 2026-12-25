@@ -7,919 +7,1302 @@
 <title>觅声 · Folia Stage</title>
 <style>
 :root {
---accent: #d69a66;
---accent-rgb: 214, 154, 102;
---ink: #ffffff;
---safe-top: env(safe-area-inset-top, 0px);
---safe-bottom: env(safe-area-inset-bottom, 0px);
---pill-h: 72px;
---pill-bg: rgba(22, 20, 20, 0.74);
+  --accent: #c9b8ff;
+  --accent-2: #8f7bf0;
+  --warm: #e8b48a;
+  --ink: #ffffff;
+  --ink-dim: rgba(255,255,255,0.56);
+  --ink-faint: rgba(255,255,255,0.36);
+  --panel: rgba(30,27,29,0.66);
+  --panel-2: rgba(255,255,255,0.07);
+  --line: rgba(255,255,255,0.09);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 * { -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
 html, body {
-margin: 0; padding: 0; height: 100%; width: 100%;
-background: #0a0a0b; color: var(--ink); overflow: hidden;
-font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Heiti SC", "Microsoft YaHei", sans-serif;
--webkit-user-select: none; user-select: none;
--webkit-touch-callout: none;
+  margin: 0; padding: 0; height: 100%; width: 100%;
+  background: #0b0a0c; color: var(--ink); overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Heiti SC", "Microsoft YaHei", sans-serif;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
+body.transparent { background: transparent; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
-button:active { transform: scale(0.94); }
+button:active { transform: scale(0.95); }
 #app { position: fixed; inset: 0; overflow: hidden; }
-#bg { position: absolute; inset: 0; overflow: hidden; background: #141211; }
+
+/* ---------- background ---------- */
+#bg { position: absolute; inset: 0; overflow: hidden; }
+#bgCanvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 #bgimg {
-position: absolute; inset: -8%; width: 116%; height: 116%;
-object-fit: cover; opacity: 0; transition: opacity .9s ease;
-filter: blur(46px) saturate(0.92) brightness(0.62);
-transform: scale(1.25);
+  position: absolute; inset: -10%; width: 120%; height: 120%; object-fit: cover;
+  opacity: 0; transition: opacity .9s ease; filter: blur(46px) saturate(0.95) brightness(0.55);
+  transform: scale(1.25);
 }
-#bgimg.show { opacity: 0.92; }
+#bgimg.show { opacity: 0.9; }
 #tint {
-position: absolute; inset: 0;
-background:
-radial-gradient(110% 78% at 50% 14%, rgba(var(--accent-rgb), 0.42), rgba(var(--accent-rgb), 0.0) 62%),
-linear-gradient(180deg, rgba(10, 9, 9, 0.20) 0%, rgba(8, 8, 9, 0.34) 46%, rgba(5, 5, 6, 0.80) 100%);
-transition: background .8s ease;
+  position: absolute; inset: 0;
+  background:
+    radial-gradient(110% 70% at 50% 12%, rgba(160,140,255,0.14), rgba(0,0,0,0) 60%),
+    linear-gradient(180deg, rgba(10,9,11,0.18) 0%, rgba(8,8,9,0.34) 46%, rgba(5,5,6,0.82) 100%);
+  transition: background .8s ease;
 }
-#vignette {
-position: absolute; inset: 0; pointer-events: none;
-background: radial-gradient(120% 90% at 50% 50%, rgba(0,0,0,0) 42%, rgba(0,0,0,0.42) 100%);
+#vignette { position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(120% 90% at 50% 50%, rgba(0,0,0,0) 42%, rgba(0,0,0,0.42) 100%); }
+body.lowpower #bgimg, body.lowpower .glass { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+
+/* ---------- header ---------- */
+#header {
+  position: absolute; left: 14px; right: 14px; top: calc(var(--safe-top) + 12px); z-index: 12;
+  display: flex; align-items: center; gap: 12px;
 }
-#viz { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.9; pointer-events: none; }
-#grain {
-position: absolute; inset: -20%; pointer-events: none; opacity: 0.18; mix-blend-mode: overlay;
-background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.86' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-background-size: 220px 220px;
-animation: grainShift 0.9s steps(3) infinite;
+#headCover {
+  width: 56px; height: 56px; border-radius: 18px; object-fit: cover; flex: 0 0 56px;
+  background: rgba(255,255,255,0.08); border: 1px solid var(--line);
 }
-@keyframes grainShift {
-0% { transform: translate(0, 0); }
-33% { transform: translate(-1.4%, 1.1%); }
-66% { transform: translate(1.1%, -1.3%); }
-100% { transform: translate(0, 0); }
+#headMeta { flex: 1; min-width: 0; }
+#headTitle { font-size: 18px; font-weight: 800; letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#headArtist { font-size: 13px; font-weight: 500; color: var(--ink-dim); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#heartBtn {
+  width: 40px; height: 40px; border-radius: 50%; flex: 0 0 40px;
+  display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,0.72);
 }
-#topbar {
-position: absolute; left: 0; right: 0; top: 0; z-index: 12;
-padding: calc(var(--safe-top) + 16px) 16px 0 18px;
-display: flex; align-items: flex-start; justify-content: space-between;
-pointer-events: none;
+#heartBtn.on { color: #ff6b81; }
+#heartBtn svg { width: 22px; height: 22px; }
+
+/* ---------- pages ---------- */
+#pages { position: absolute; left: 14px; right: 14px; top: calc(var(--safe-top) + 84px); bottom: calc(var(--safe-bottom) + 132px); z-index: 10; }
+.page { position: absolute; inset: 0; display: none; flex-direction: column; overflow: hidden; }
+.page.active { display: flex; }
+
+/* cover page */
+#coverPage { align-items: center; justify-content: center; gap: 26px; }
+#discWrap { position: relative; width: min(62vw, 280px); height: min(62vw, 280px); }
+#disc {
+  position: absolute; inset: 0; border-radius: 50%; object-fit: cover;
+  border: 10px solid rgba(20,18,20,0.85);
+  box-shadow: 0 30px 70px rgba(0,0,0,0.55), inset 0 0 0 1px rgba(255,255,255,0.08);
+  animation: spin 26s linear infinite;
 }
-#brand { display: flex; align-items: center; gap: 10px; opacity: 0.86; }
-#bracket {
-width: 15px; height: 15px; border-left: 1.5px solid rgba(255,255,255,0.72);
-border-top: 1.5px solid rgba(255,255,255,0.72);
-}
-#brandText { display: flex; flex-direction: column; gap: 2px; }
-#brandTitle { font-size: 10px; font-weight: 700; letter-spacing: 0.30em; color: rgba(255,255,255,0.72); }
-#brandSub { font-size: 9px; font-weight: 500; letter-spacing: 0.10em; color: rgba(255,255,255,0.42); }
-#topRight { display: flex; align-items: center; gap: 10px; pointer-events: auto; }
-#qualityBadge {
-height: 30px; padding: 0 12px; border-radius: 15px;
-display: flex; align-items: center; gap: 6px;
-background: rgba(18, 17, 17, 0.44); border: 1px solid rgba(255,255,255,0.11);
-backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
-font-size: 10px; font-weight: 700; letter-spacing: 0.06em; color: rgba(255,255,255,0.78);
-white-space: nowrap;
-}
-#qualityBadge .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.9); }
-#closeBtn {
-width: 38px; height: 38px; border-radius: 50%;
-background: rgba(18, 17, 17, 0.44); border: 1px solid rgba(255,255,255,0.10);
-backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
-display: flex; align-items: center; justify-content: center;
-}
-#closeBtn svg { width: 15px; height: 15px; opacity: 0.86; }
-#stage {
-position: absolute; left: 0; right: 0; top: 0; bottom: 0; z-index: 8;
-display: flex; flex-direction: column; align-items: center; justify-content: center;
-padding: calc(var(--safe-top) + 70px) 18px calc(var(--safe-bottom) + 190px);
-text-align: center; pointer-events: none;
-}
-#trackKicker {
-font-size: 11px; font-weight: 600; letter-spacing: 0.18em;
-color: rgba(255,255,255,0.46); text-transform: uppercase;
-margin-bottom: 22px; max-width: 88vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-transition: opacity .4s ease;
-}
-#lyricWrap { position: relative; width: 100%; display: flex; align-items: center; justify-content: center; min-height: 22vh; }
-#lyricGhost, #lyric {
-position: absolute; left: 0; right: 0; margin: 0 auto;
-font-weight: 900; line-height: 0.98; letter-spacing: -0.055em;
-white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere;
-transition: opacity .32s ease, transform .42s cubic-bezier(0.2, 0.8, 0.2, 1), filter .32s ease;
-}
-#lyricGhost {
-color: rgba(255,255,255,0.14);
-transform: translate(0.045em, 0.055em) scale(0.995);
-filter: blur(1.4px); z-index: 0;
-}
-#lyric {
-position: relative; z-index: 1; color: rgba(255,255,255,0.97);
-text-shadow: 0 10px 48px rgba(0,0,0,0.28);
-}
-#lyric.dim, #lyricGhost.dim { opacity: 0; transform: translateY(16px) scale(0.97); filter: blur(8px); }
-#nextLyric {
-position: absolute; left: 26px; right: 26px; bottom: calc(var(--safe-bottom) + var(--pill-h) + 96px);
-z-index: 10; text-align: center; pointer-events: none;
-font-size: 15px; font-weight: 600; line-height: 1.35; color: rgba(255,255,255,0.58);
-letter-spacing: 0.01em; text-shadow: 0 4px 18px rgba(0,0,0,0.45);
-opacity: 0; transform: translateY(6px); transition: opacity .35s ease, transform .35s ease;
-white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-#nextLyric.show { opacity: 1; transform: none; }
-#emptyHint {
-font-size: 14px; font-weight: 500; color: rgba(255,255,255,0.5); letter-spacing: 0.04em;
-margin-top: 18px; opacity: 0; transition: opacity .3s ease;
-}
-#emptyHint.show { opacity: 1; }
-#bottom {
-position: absolute; left: 12px; right: 12px;
-bottom: calc(var(--safe-bottom) + 12px); z-index: 20;
-display: flex; align-items: flex-end; gap: 10px;
-}
-#pill {
-flex: 1; min-width: 0; height: var(--pill-h); border-radius: calc(var(--pill-h) / 2);
-background: var(--pill-bg);
-border: 1px solid rgba(255,255,255,0.075);
-box-shadow: 0 22px 54px rgba(0,0,0,0.46), inset 0 1px 0 rgba(255,255,255,0.06);
-backdrop-filter: blur(28px) saturate(1.35); -webkit-backdrop-filter: blur(28px) saturate(1.35);
-display: flex; align-items: center; padding: 0 13px 0 13px; gap: 10px;
-}
-#playBtn {
-flex: 0 0 45px; width: 45px; height: 45px; border-radius: 50%;
-background: #ffffff; color: #151314;
-display: flex; align-items: center; justify-content: center;
-box-shadow: 0 4px 16px rgba(0,0,0,0.28); position: relative;
-}
-#playBtn svg { width: 17px; height: 17px; display: block; }
-#playBtn .iconPause { display: none; }
-#playBtn.playing .iconPlay { display: none; }
-#playBtn.playing .iconPause { display: block; }
-#playBtn .spinner {
-position: absolute; inset: 0; margin: auto; width: 18px; height: 18px; border-radius: 50%;
-border: 2px solid rgba(21,19,20,0.18); border-top-color: #151314; display: none;
-animation: spin 0.8s linear infinite;
-}
-#playBtn.buffering svg { display: none; }
-#playBtn.buffering .spinner { display: block; }
+#discWrap.paused #disc { animation-play-state: paused; }
 @keyframes spin { to { transform: rotate(360deg); } }
-#mid { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 5px; }
-#title {
-font-size: 13px; font-weight: 700; color: rgba(255,255,255,0.95);
-white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0.01em;
+#discRing { position: absolute; inset: -14px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.12); }
+#discGlow { position: absolute; inset: -26px; border-radius: 50%; z-index: -1;
+  background: radial-gradient(circle, rgba(160,140,255,0.28), rgba(0,0,0,0) 68%); }
+#discSweep { position: absolute; inset: 0; border-radius: 50%; overflow: hidden; pointer-events: none; }
+#discSweep::before { content: ""; position: absolute; top: -20%; bottom: -20%; width: 34%; left: -40%;
+  background: linear-gradient(100deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.14) 50%, rgba(255,255,255,0) 100%);
+  animation: sweep 5s ease-in-out infinite; }
+@keyframes sweep { 0% { left: -40%; } 60%,100% { left: 110%; } }
+#coverTitle { font-size: 20px; font-weight: 800; max-width: 80vw; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#coverArtist { font-size: 14px; color: var(--ink-dim); margin-top: 6px; }
+#transport { display: flex; align-items: center; gap: 34px; }
+.tBtn { width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,0.88); }
+.tBtn svg { width: 22px; height: 22px; }
+.tBtn.main { width: 62px; height: 62px; background: #fff; color: #171517; box-shadow: 0 8px 24px rgba(0,0,0,0.35); }
+.tBtn.main svg { width: 24px; height: 24px; }
+.tBtn.main .iconPause { display: none; }
+.tBtn.main.playing .iconPlay { display: none; }
+.tBtn.main.playing .iconPause { display: block; }
+
+/* lyric page */
+#lyricPage { align-items: center; justify-content: center; }
+#fxCanvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+#lyricList { position: relative; z-index: 1; width: 100%; max-height: 100%; overflow-y: auto; padding: 18vh 10px; text-align: center; scrollbar-width: none; }
+#lyricList::-webkit-scrollbar { display: none; }
+.lRow { font-size: 19px; font-weight: 700; line-height: 1.6; color: rgba(255,255,255,0.34); padding: 8px 0; transition: color .25s, transform .3s, opacity .25s; }
+.lRow.active { color: #fff; transform: scale(1.06); text-shadow: 0 8px 30px rgba(0,0,0,0.4); }
+.lRow .w { transition: color .15s, opacity .15s; }
+.lRow.dimtext { font-size: 14px; font-weight: 500; color: var(--ink-faint); }
+#lyricEmpty { position: relative; z-index: 1; color: var(--ink-faint); font-size: 14px; }
+
+/* control page */
+#controlPage { overflow-y: auto; scrollbar-width: none; padding: 4px 2px 12px; }
+#controlPage::-webkit-scrollbar { display: none; }
+.glass { background: var(--panel); border: 1px solid var(--line); border-radius: 24px;
+  backdrop-filter: blur(28px) saturate(1.35); -webkit-backdrop-filter: blur(28px) saturate(1.35);
+  box-shadow: 0 22px 54px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.06); }
+.volRow { display: flex; align-items: center; gap: 14px; padding: 18px 18px; }
+.volIcon { width: 24px; height: 24px; color: rgba(255,255,255,0.72); flex: 0 0 24px; }
+.volIcon svg { width: 24px; height: 24px; }
+#volSlider { position: relative; flex: 1; height: 28px; display: flex; align-items: center; touch-action: none; }
+#volTrack { position: absolute; left: 0; right: 0; top: 50%; height: 6px; margin-top: -3px; border-radius: 6px;
+  background: linear-gradient(90deg, #7d68e8, #c9b8ff); overflow: hidden; }
+#volFill { height: 100%; width: 80%; background: linear-gradient(90deg, #8f7bf0, #d8cfff); }
+#volKnob { position: absolute; top: 50%; left: 80%; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%;
+  background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,0.4); }
+#volPct { width: 48px; text-align: right; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink-dim); }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; padding: 0 2px; }
+.gCard {
+  border-radius: 20px; padding: 16px 14px; background: var(--panel-2); border: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: 12px; min-height: 108px; text-align: left;
 }
-#progressRow { display: flex; align-items: center; gap: 7px; }
-.time { font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; color: rgba(255,255,255,0.48); width: 34px; flex: 0 0 34px; }
-#curTime { text-align: right; }
-#durTime { text-align: left; }
-#bar { position: relative; flex: 1; height: 20px; display: flex; align-items: center; touch-action: none; cursor: pointer; }
-#barTrack { position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; border-radius: 2px; background: rgba(255,255,255,0.22); overflow: hidden; }
-#barFill { height: 100%; width: 0%; background: rgba(255,255,255,0.95); border-radius: 2px; }
-#barKnob { position: absolute; top: 50%; left: 0%; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 10px rgba(255,255,255,0.55); opacity: 0; transition: opacity .2s ease; }
-#bar:hover #barKnob, #bar.dragging #barKnob { opacity: 1; }
-.pillIcon {
-flex: 0 0 32px; width: 32px; height: 32px; border-radius: 50%;
-display: flex; align-items: center; justify-content: center; opacity: 0.72;
+.gCard .ic { width: 26px; height: 26px; color: rgba(255,255,255,0.8); }
+.gCard .ic svg { width: 26px; height: 26px; }
+.gCard .lb { font-size: 14px; font-weight: 600; color: rgba(255,255,255,0.82); }
+.gCard .chev { position: absolute; }
+.rowList { margin-top: 14px; padding: 6px 18px; }
+.cRow { display: flex; align-items: center; gap: 14px; padding: 15px 0; border-top: 1px solid rgba(255,255,255,0.06); }
+.cRow:first-child { border-top: 0; }
+.rowArrow { width: 18px; color: var(--ink-faint); flex: 0 0 18px; }
+.rowArrow svg { width: 18px; height: 18px; }
+.rowIcon { width: 48px; height: 48px; border-radius: 15px; background: rgba(255,255,255,0.07); border: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: center; flex: 0 0 48px; color: rgba(255,255,255,0.8); }
+.rowIcon svg { width: 24px; height: 24px; }
+.rowText { flex: 1; min-width: 0; }
+.rowLabel { font-size: 12px; color: var(--ink-dim); }
+.rowValue { font-size: 17px; font-weight: 700; margin-top: 3px; }
+.rowRight { display: flex; align-items: center; gap: 10px; }
+.miniPill { height: 30px; padding: 0 13px; border-radius: 15px; background: rgba(255,255,255,0.09); font-size: 13px; font-weight: 600; color: var(--ink-dim); display: inline-flex; align-items: center; }
+.smallIcons { display: flex; gap: 8px; }
+.sIcon { width: 34px; height: 34px; border-radius: 11px; background: rgba(255,255,255,0.07); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; color: var(--ink-dim); }
+.sIcon.on { color: var(--accent); border-color: rgba(160,140,255,0.4); }
+.sIcon svg { width: 18px; height: 18px; }
+.rowChev { width: 20px; color: var(--ink-faint); }
+.rowChev svg { width: 20px; height: 20px; }
+.chipsLine { display: flex; justify-content: flex-end; gap: 10px; margin-top: 12px; }
+.optChip { height: 38px; padding: 0 18px; border-radius: 19px; background: rgba(255,255,255,0.08); font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; gap: 7px; }
+.layerBox { width: 38px; height: 38px; border-radius: 13px; background: rgba(160,140,255,0.16); border: 1px solid rgba(160,140,255,0.3); color: var(--accent); display: flex; align-items: center; justify-content: center; }
+.layerBox svg { width: 20px; height: 20px; }
+.switchRow { display: flex; align-items: center; justify-content: space-between; padding: 18px 2px; }
+.switchRow .lb { font-size: 16px; font-weight: 600; }
+.switch { width: 54px; height: 32px; border-radius: 16px; background: rgba(255,255,255,0.16); position: relative; transition: background .25s; flex: 0 0 54px; }
+.switch.on { background: var(--accent-2); }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; transition: left .25s; box-shadow: 0 2px 8px rgba(0,0,0,0.35); }
+.switch.on::after { left: 25px; }
+.themeSeg { display: flex; align-items: center; gap: 8px; padding: 14px 12px; }
+.seg { flex: 1; height: 46px; border-radius: 18px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--ink-dim); }
+.seg.on { background: rgba(255,255,255,0.14); color: #fff; }
+.seg .dot { width: 10px; height: 10px; border-radius: 50%; background: rgba(255,255,255,0.4); }
+.seg.on .dot { background: var(--accent); }
+.paletteBtn { width: 46px; height: 46px; border-radius: 16px; background: rgba(255,255,255,0.08); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; color: var(--ink-dim); flex: 0 0 46px; }
+.paletteBtn svg { width: 22px; height: 22px; }
+.themeRow { display: flex; align-items: center; gap: 10px; padding: 4px 2px 12px; }
+.themeName { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; color: var(--ink-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dayNight { display: flex; background: rgba(255,255,255,0.08); border-radius: 14px; padding: 4px; gap: 4px; }
+.dnBtn { width: 38px; height: 38px; border-radius: 11px; display: flex; align-items: center; justify-content: center; color: var(--ink-dim); }
+.dnBtn.on { background: rgba(255,255,255,0.14); color: #fff; }
+.dnBtn svg { width: 19px; height: 19px; }
+.aiBtn { height: 46px; padding: 0 18px; border-radius: 18px; background: rgba(160,140,255,0.16); border: 1px solid rgba(160,140,255,0.3); color: #fff; font-size: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 8px; }
+.aiBtn svg { width: 18px; height: 18px; }
+.sortBtn { width: 40px; height: 40px; border-radius: 13px; background: rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: center; color: var(--ink-dim); }
+.sortBtn svg { width: 18px; height: 18px; }
+
+/* queue page */
+#queuePage { overflow-y: auto; scrollbar-width: none; }
+#queuePage::-webkit-scrollbar { display: none; }
+.qRow { display: flex; align-items: center; gap: 13px; padding: 13px 14px; border-radius: 18px; }
+.qRow.active { background: rgba(160,140,255,0.13); }
+.qIdx { width: 26px; text-align: center; font-size: 14px; font-weight: 700; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.qRow.active .qIdx { color: var(--accent); }
+.qMeta { flex: 1; min-width: 0; }
+.qTitle { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qArtist { font-size: 12px; color: var(--ink-dim); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qNow { font-size: 11px; color: var(--accent); font-weight: 700; }
+
+/* quality page */
+#qualityPage { justify-content: center; gap: 14px; padding: 0 4px; }
+.qCard { display: flex; align-items: center; gap: 16px; padding: 20px 22px; border-radius: 22px; }
+.qCard.active { border-color: rgba(160,140,255,0.45); background: rgba(160,140,255,0.12); }
+.qCard .ic { width: 44px; height: 44px; border-radius: 15px; background: rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: center; color: var(--accent); }
+.qCard .ic svg { width: 22px; height: 22px; }
+.qMeta { flex: 1; }
+.qName { font-size: 17px; font-weight: 800; }
+.qDesc { font-size: 12px; color: var(--ink-dim); margin-top: 4px; }
+.qCheck { width: 26px; height: 26px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.25); display: flex; align-items: center; justify-content: center; }
+.qCard.active .qCheck { border-color: var(--accent); background: var(--accent); color: #171517; }
+.qCheck svg { width: 14px; height: 14px; display: none; }
+.qCard.active .qCheck svg { display: block; }
+
+/* tabbar */
+#tabbar {
+  position: absolute; left: 14px; right: 14px; bottom: calc(var(--safe-bottom) + 92px); z-index: 14;
+  display: flex; gap: 6px; padding: 7px; border-radius: 26px;
 }
-.pillIcon svg { width: 19px; height: 19px; }
-.pillIcon.active { opacity: 1; color: var(--accent); }
-#knobBtn {
-flex: 0 0 46px; width: 46px; height: 46px; border-radius: 50%; margin-bottom: 13px;
-background: rgba(22, 20, 20, 0.76); border: 1px solid rgba(255,255,255,0.085);
-box-shadow: 0 16px 38px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.06);
-backdrop-filter: blur(26px) saturate(1.3); -webkit-backdrop-filter: blur(26px) saturate(1.3);
-display: flex; align-items: center; justify-content: center;
+.tab { flex: 1; height: 48px; border-radius: 20px; font-size: 15px; font-weight: 600; color: var(--ink-dim); display: flex; align-items: center; justify-content: center; }
+.tab.on { background: rgba(255,255,255,0.16); color: #fff; }
+
+/* minibar */
+#minibar {
+  position: absolute; left: 14px; right: 14px; bottom: calc(var(--safe-bottom) + 14px); z-index: 15;
+  display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 26px;
 }
-#knobBtn svg { width: 20px; height: 20px; opacity: 0.9; }
-#scrim {
-position: absolute; inset: 0; background: rgba(0,0,0,0.35); opacity: 0; pointer-events: none;
-transition: opacity .3s ease; z-index: 24;
-}
+#mbIcon { width: 46px; height: 46px; border-radius: 50%; background: rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: center; flex: 0 0 46px; }
+#mbIcon svg { width: 22px; height: 22px; }
+#mbMid { flex: 1; min-width: 0; }
+#mbTitle { font-size: 15px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#mbArtist { font-size: 12px; color: var(--ink-dim); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#mbBar { position: relative; height: 14px; margin-top: 4px; }
+#mbTrack { position: absolute; left: 0; right: 0; top: 50%; height: 3px; margin-top: -1.5px; border-radius: 3px; background: rgba(255,255,255,0.2); overflow: hidden; }
+#mbFill { height: 100%; width: 0%; background: #fff; border-radius: 3px; }
+#mbPlay { width: 46px; height: 46px; border-radius: 50%; background: #fff; color: #171517; display: flex; align-items: center; justify-content: center; flex: 0 0 46px; }
+#mbPlay svg { width: 18px; height: 18px; }
+#mbPlay .iconPause { display: none; }
+#mbPlay.playing .iconPlay { display: none; }
+#mbPlay.playing .iconPause { display: block; }
+#mbClose { width: 46px; height: 46px; border-radius: 50%; background: #fff; color: #171517; display: flex; align-items: center; justify-content: center; flex: 0 0 46px; }
+#mbClose svg { width: 18px; height: 18px; }
+
+/* sheet */
+#scrim { position: absolute; inset: 0; background: rgba(0,0,0,0.4); opacity: 0; pointer-events: none; transition: opacity .3s; z-index: 24; }
 #scrim.show { opacity: 1; pointer-events: auto; }
-.sheet {
-position: absolute; left: 10px; right: 10px; bottom: calc(var(--safe-bottom) + 10px); z-index: 32;
-border-radius: 30px; padding: 10px 18px 22px;
-background: rgba(25, 23, 23, 0.93); border: 1px solid rgba(255,255,255,0.085);
-box-shadow: 0 30px 80px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.07);
-backdrop-filter: blur(34px) saturate(1.4); -webkit-backdrop-filter: blur(34px) saturate(1.4);
-transform: translateY(118%); transition: transform .42s cubic-bezier(0.2, 0.9, 0.25, 1);
+#sheet {
+  position: absolute; left: 10px; right: 10px; bottom: calc(var(--safe-bottom) + 10px); z-index: 30;
+  border-radius: 28px; padding: 12px 18px 24px; transform: translateY(118%); transition: transform .42s cubic-bezier(0.2,0.9,0.25,1);
 }
-.sheet.open { transform: translateY(0); }
-.grabber { width: 38px; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.22); margin: 0 auto 14px; }
-.sheetTitle { font-size: 11px; font-weight: 700; letter-spacing: 0.16em; color: rgba(255,255,255,0.45); margin-bottom: 10px; }
-#sheetTrack { font-size: 17px; font-weight: 800; letter-spacing: -0.01em; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#sheetMeta { font-size: 12px; font-weight: 600; color: rgba(255,255,255,0.5); margin-bottom: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.section { padding: 13px 0; border-top: 1px solid rgba(255,255,255,0.065); }
-.sectionHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-.sectionLabel { font-size: 12px; font-weight: 700; color: rgba(255,255,255,0.68); }
-.sectionHint { font-size: 10px; font-weight: 500; color: rgba(255,255,255,0.36); }
-.chipRow { display: flex; gap: 8px; flex-wrap: wrap; }
-.chip {
-height: 34px; padding: 0 15px; border-radius: 17px; font-size: 12px; font-weight: 700;
-color: rgba(255,255,255,0.7); background: rgba(255,255,255,0.07);
-border: 1px solid rgba(255,255,255,0.055); display: inline-flex; align-items: center; gap: 6px;
-}
-.chip.active { color: #1a1512; background: var(--accent); border-color: transparent; box-shadow: 0 4px 16px rgba(var(--accent-rgb), 0.32); }
-.transport { display: flex; align-items: center; justify-content: center; gap: 28px; padding: 12px 0 6px; }
-.transportBtn {
-width: 46px; height: 46px; border-radius: 50%; background: rgba(255,255,255,0.08);
-display: flex; align-items: center; justify-content: center;
-}
-.transportBtn svg { width: 19px; height: 19px; }
-.transportBtn.main { width: 56px; height: 56px; background: #fff; color: #171515; }
-.transportBtn.main svg { width: 21px; height: 21px; }
-.transportBtn.main .iconPause { display: none; }
-.transportBtn.main.playing .iconPlay { display: none; }
-.transportBtn.main.playing .iconPause { display: block; }
-#sheetSource { font-size: 11px; font-weight: 500; color: rgba(255,255,255,0.42); margin-top: 12px; text-align: center; line-height: 1.6; }
-#lyricsPanel {
-position: absolute; inset: 0; z-index: 28;
-background: linear-gradient(180deg, rgba(10, 10, 11, 0.80) 0%, rgba(7, 7, 8, 0.95) 100%);
-backdrop-filter: blur(26px) saturate(1.1); -webkit-backdrop-filter: blur(26px) saturate(1.1);
-transform: translateY(102%); transition: transform .44s cubic-bezier(0.2, 0.9, 0.25, 1);
-display: flex; flex-direction: column;
-padding: calc(var(--safe-top) + 22px) 24px calc(var(--safe-bottom) + 108px);
-}
-#lyricsPanel.open { transform: translateY(0); }
-#lyricsHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; flex: 0 0 auto; }
-#lyricsHeadTitle { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding-right: 12px; }
-#lyricsHeadTitle .t1 { font-size: 17px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#lyricsHeadTitle .t2 { font-size: 11px; font-weight: 600; color: rgba(255,255,255,0.48); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#lyricsClose { width: 36px; height: 36px; border-radius: 50%; flex: 0 0 36px; background: rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: center; }
-#lyricsClose svg { width: 14px; height: 14px; }
-#lyricsList { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 8vh 0 12vh; scrollbar-width: none; }
-#lyricsList::-webkit-scrollbar { display: none; }
-.lyricRow {
-font-size: 21px; font-weight: 800; line-height: 1.55; letter-spacing: -0.02em;
-color: rgba(255,255,255,0.36); padding: 9px 0; transition: color .25s ease, transform .3s ease, opacity .25s ease;
-transform-origin: left center;
-}
-.lyricRow.active { color: rgba(255,255,255,0.98); transform: scale(1.05); }
-.lyricRow.plain { font-size: 15px; font-weight: 600; color: rgba(255,255,255,0.5); text-align: center; padding-top: 18vh; }
-#lyricsEmpty { font-size: 13px; color: rgba(255,255,255,0.42); text-align: center; padding-top: 26vh; }
+#sheet.open { transform: translateY(0); }
+#sheetGrab { width: 38px; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.22); margin: 0 auto 14px; }
+#sheetTitle { font-size: 12px; font-weight: 700; letter-spacing: 0.14em; color: var(--ink-dim); margin-bottom: 12px; }
+.sheetOpt { display: flex; align-items: center; justify-content: space-between; padding: 15px 6px; border-top: 1px solid rgba(255,255,255,0.07); font-size: 16px; font-weight: 600; }
+.sheetOpt:first-of-type { border-top: 0; }
+.sheetOpt.on { color: var(--accent); }
+.sheetOpt .check { width: 22px; height: 22px; color: var(--accent); }
+.sheetOpt .check svg { width: 22px; height: 22px; }
+
+/* toast */
+#toast { position: absolute; left: 50%; top: calc(var(--safe-top) + 96px); transform: translateX(-50%) translateY(-8px); z-index: 40;
+  background: rgba(20,18,20,0.92); border: 1px solid var(--line); border-radius: 16px; padding: 11px 18px; font-size: 14px; font-weight: 600;
+  opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s; max-width: 80vw; text-align: center; }
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+#aiFlash { position: absolute; inset: 0; z-index: 9; pointer-events: none; opacity: 0; transition: opacity .5s;
+  background: radial-gradient(80% 60% at 50% 40%, rgba(180,160,255,0.35), rgba(0,0,0,0) 70%); }
+#aiFlash.show { opacity: 1; }
+
 .hidden { display: none !important; }
+body.day { background: #e9e6ee; }
+body.day {
+  --ink: #1c1819; --ink-dim: rgba(0,0,0,0.56); --ink-faint: rgba(0,0,0,0.38);
+  --panel: rgba(255,255,255,0.72); --panel-2: rgba(0,0,0,0.05); --line: rgba(0,0,0,0.09);
+}
+body.day .glass { box-shadow: 0 22px 54px rgba(0,0,0,0.16), inset 0 1px 0 rgba(255,255,255,0.5); }
 @media (prefers-reduced-motion: reduce) {
-#grain { animation: none; }
+  #disc, #discSweep::before { animation: none !important; }
 }
 </style>
 </head>
 <body>
 <div id="app">
-<div id="bg">
-<img id="bgimg" alt="">
-<div id="tint"></div>
-<canvas id="viz"></canvas>
-<div id="grain"></div>
-<div id="vignette"></div>
+  <div id="bg">
+    <canvas id="bgCanvas"></canvas>
+    <img id="bgimg" alt="">
+    <div id="tint"></div>
+    <div id="vignette"></div>
+  </div>
+
+  <header id="header">
+    <img id="headCover" alt="">
+    <div id="headMeta">
+      <div id="headTitle">未在播放</div>
+      <div id="headArtist">—</div>
+    </div>
+    <button id="heartBtn" aria-label="收藏">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M12 20.5s-7.5-4.6-9.6-9C.9 8.4 2.6 5 5.9 5c2 0 3.4 1.1 4.3 2.4L12 9.6l1.8-2.2C14.7 6.1 16.1 5 18.1 5c3.3 0 5 3.4 3.5 6.5-2.1 4.4-9.6 9-9.6 9z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+    </button>
+  </header>
+
+  <div id="pages">
+    <!-- 封面 -->
+    <section class="page" id="coverPage">
+      <div id="discWrap">
+        <div id="discGlow"></div>
+        <div id="discRing"></div>
+        <img id="disc" alt="">
+        <div id="discSweep"></div>
+      </div>
+      <div>
+        <div id="coverTitle">未在播放</div>
+        <div id="coverArtist">—</div>
+      </div>
+      <div id="transport">
+        <button class="tBtn" id="prevBtn" aria-label="上一首">
+          <svg viewBox="0 0 24 24"><path d="M7 5v14M19 6.2v11.6c0 .7-.8 1.1-1.4.7l-8.8-5.8c-.5-.4-.5-1.1 0-1.5l8.8-5.8c.6-.4 1.4 0 1.4.8z" fill="currentColor"/></svg>
+        </button>
+        <button class="tBtn main" id="coverPlayBtn" aria-label="播放或暂停">
+          <svg class="iconPlay" viewBox="0 0 24 24"><path d="M7.5 4.8v14.4c0 .8.9 1.3 1.6.9l11-7.2c.6-.4.6-1.3 0-1.7l-11-7.2c-.7-.4-1.6.1-1.6.8z" fill="currentColor"/></svg>
+          <svg class="iconPause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4.2" height="15" rx="1.3" fill="currentColor"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.3" fill="currentColor"/></svg>
+        </button>
+        <button class="tBtn" id="nextBtn" aria-label="下一首">
+          <svg viewBox="0 0 24 24"><path d="M17 5v14M5 6.2v11.6c0 .7.8 1.1 1.4.7l8.8-5.8c.5-.4.5-1.1 0-1.5L6.4 5.4C5.8 5 5 5.4 5 6.2z" fill="currentColor"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <!-- 歌词 -->
+    <section class="page" id="lyricPage">
+      <canvas id="fxCanvas"></canvas>
+      <div id="lyricList"></div>
+      <div id="lyricEmpty" class="hidden">这首歌暂时没有歌词</div>
+    </section>
+
+    <!-- 控制 -->
+    <section class="page" id="controlPage">
+      <div class="glass volRow">
+        <button class="volIcon" id="volMute" aria-label="静音">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M4 9.5v5h3.5L12 18.6V5.4L7.5 9.5H4z" fill="currentColor"/><path d="M15.5 9a4.2 4.2 0 010 6M18 6.6a8 8 0 010 10.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+        <div id="volSlider">
+          <div id="volTrack"><div id="volFill"></div></div>
+          <div id="volKnob"></div>
+        </div>
+        <span id="volPct">80%</span>
+      </div>
+
+      <div class="grid3">
+        <button class="gCard" id="repeatCard">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="none"><path d="M3 7h3.2c4.2 0 6.4 10 10.6 10H20M17 14l3 3-3 3M3 17h3.2c1.2 0 2.2-.8 3.1-1.9M20 7h-3.2c-1.2 0-2.2.8-3.1 1.9M17 4l3 3-3 3" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span class="lb" id="repeatLabel">关闭循环</span>
+        </button>
+        <button class="gCard" id="smartCard">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="none"><path d="M8.5 8.5a5 5 0 100 7M15.5 15.5a5 5 0 100-7" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/></svg></span>
+          <span class="lb">智能过渡</span>
+        </button>
+        <button class="gCard" id="effectCard">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="none"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M4 12h14" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="15" cy="7" r="2.2" stroke="currentColor" stroke-width="1.9"/><circle cx="9" cy="17" r="2.2" stroke="currentColor" stroke-width="1.9"/><circle cx="20" cy="12" r="2.2" stroke="currentColor" stroke-width="1.9"/></svg></span>
+          <span class="lb" style="display:flex;align-items:center;justify-content:space-between">音频效果器 <span class="rowChev"><svg viewBox="0 0 24 24" fill="none"><path d="M9 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></span>
+        </button>
+      </div>
+
+      <div class="glass rowList">
+        <div class="cRow" id="sceneRow">
+          <span class="rowArrow"><svg viewBox="0 0 24 24" fill="none"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span class="rowIcon"><svg viewBox="0 0 24 24" fill="none"><rect x="3" y="6" width="18" height="13" rx="3" stroke="currentColor" stroke-width="1.8"/><path d="M3 10h18M8 6V4.8A1.8 1.8 0 019.8 3h4.4A1.8 1.8 0 0116 4.8V6" stroke="currentColor" stroke-width="1.8"/></svg></span>
+          <div class="rowText">
+            <div class="rowLabel">场景</div>
+            <div class="rowValue" id="sceneValue">关</div>
+          </div>
+          <span class="rowChev"><svg viewBox="0 0 24 24" fill="none"><path d="M9 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        </div>
+
+        <div class="cRow" id="lyricStyleRow">
+          <span class="rowArrow"><svg viewBox="0 0 24 24" fill="none"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span class="rowIcon"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3c1.6 3.2 3.4 5 6.5 6-3.1 1-4.9 2.8-6.5 6-1.6-3.2-3.4-5-6.5-6 3.1-1 4.9-2.8 6.5-6z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span>
+          <div class="rowText">
+            <div class="rowLabel">歌词样式</div>
+            <div class="rowValue" id="lyricStyleValue">花火</div>
+          </div>
+          <div class="rowRight">
+            <span class="miniPill" id="lyricStylePill">标准</span>
+            <span class="smallIcons">
+              <button class="sIcon on" data-si="ab" aria-label="逐字"><svg viewBox="0 0 24 24" fill="none"><path d="M5 16V8a3 3 0 016 0v8M11 16V8a3 3 0 016 0v8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+              <button class="sIcon" data-si="hash" aria-label="断句"><svg viewBox="0 0 24 24" fill="none"><path d="M9 4L7 20M15 4l-2 16M4 9h16M4 15h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+              <button class="sIcon" data-si="star" aria-label="高亮"><svg viewBox="0 0 24 24" fill="none"><path d="M12 4l1.7 4.6L18 10l-4.3 1.4L12 16l-1.7-4.6L6 10l4.3-1.4L12 4z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></button>
+            </span>
+          </div>
+        </div>
+
+        <div class="cRow" id="bgTypeRow">
+          <span class="rowArrow"><svg viewBox="0 0 24 24" fill="none"><path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span class="rowIcon"><svg viewBox="0 0 24 24" fill="none"><path d="M3 14c3-4 6-4 9 0s6 4 9 0M3 9c3-4 6-4 9 0s6 4 9 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+          <div class="rowText">
+            <div class="rowLabel">背景类型</div>
+            <div class="rowValue" id="bgTypeValue">隐现</div>
+          </div>
+          <span class="rowChev"><svg viewBox="0 0 24 24" fill="none"><path d="M9 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        </div>
+
+        <div class="chipsLine">
+          <button class="optChip" id="mixChip">混合</button>
+          <button class="optChip" id="coverThemeChip">封面与主题</button>
+          <span class="layerBox"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3l9 5-9 5-9-5 9-5z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M3 13l9 5 9-5" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span>
+        </div>
+      </div>
+
+      <div class="switchRow">
+        <span class="lb">播放页透明背景</span>
+        <button class="switch" id="transparentSwitch" aria-label="透明背景"></button>
+      </div>
+
+      <div class="glass themeSeg">
+        <button class="seg" data-theme="default"><span class="dot"></span>默认</button>
+        <button class="seg on" data-theme="ai"><span class="dot"></span>AI主题</button>
+        <button class="seg" data-theme="custom"><span class="dot"></span>自定义</button>
+        <button class="paletteBtn" id="paletteBtn" aria-label="调色盘">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M12 3a9 9 0 100 18c1.4 0 2-.9 2-1.9 0-.9-.5-1.4-.5-2.3 0-1.1.9-1.8 2-1.8h2.6A4.9 4.9 0 0021 10.9C20.4 6.3 16.6 3 12 3z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="7.6" cy="10" r="1.3" fill="currentColor"/><circle cx="11.5" cy="7.4" r="1.3" fill="currentColor"/><circle cx="15.6" cy="10" r="1.3" fill="currentColor"/></svg>
+        </button>
+      </div>
+
+      <div class="themeRow">
+        <span class="themeName" id="themeName">青芥子夜 Built…</span>
+        <div class="dayNight">
+          <button class="dnBtn" id="dayBtn" aria-label="日">
+            <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.8"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          </button>
+          <button class="dnBtn on" id="nightBtn" aria-label="夜">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+        <button class="aiBtn" id="genAiBtn">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M12 4l1.7 4.6L18 10l-4.3 1.4L12 16l-1.7-4.6L6 10l4.3-1.4L12 4z" fill="currentColor"/></svg>
+          生成AI主题
+        </button>
+        <button class="sortBtn" aria-label="排序">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M7 4v16M7 4L4 7M7 4l3 3M17 20V4M17 20l3-3M17 20l-3-3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <!-- 播放列表 -->
+    <section class="page" id="queuePage"></section>
+
+    <!-- 音质 -->
+    <section class="page" id="qualityPage">
+      <div class="qCard glass" data-q="standard">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none"><path d="M4 10l8-5 8 5M6 10v7h12v-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <div class="qMeta"><div class="qName">标准</div><div class="qDesc">128kbps · 省流量，启动快</div></div>
+        <span class="qCheck"><svg viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.5 4.5L19 7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </div>
+      <div class="qCard glass" data-q="high">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3l2.4 4.9L20 9l-4 3.9.9 5.6L12 15.9l-4.9 2.6L8 12.9 4 9l5.6-1.1L12 3z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span>
+        <div class="qMeta"><div class="qName">高品</div><div class="qDesc">320kbps · 均衡音色，日常推荐</div></div>
+        <span class="qCheck"><svg viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.5 4.5L19 7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </div>
+      <div class="qCard glass" data-q="lossless">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none"><path d="M12 2l2.5 6.5L21 11l-6.5 2.5L12 20l-2.5-6.5L3 11l6.5-2.5L12 2z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span>
+        <div class="qMeta"><div class="qName">无损</div><div class="qDesc">FLAC · 高解析，细节丰富</div></div>
+        <span class="qCheck"><svg viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.5 4.5L19 7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      </div>
+    </section>
+  </div>
+
+  <nav id="tabbar" class="glass">
+    <button class="tab" data-tab="cover">封面</button>
+    <button class="tab" data-tab="lyric">歌词</button>
+    <button class="tab on" data-tab="control">控制</button>
+    <button class="tab" data-tab="queue">播放列表</button>
+    <button class="tab" data-tab="quality">音质</button>
+  </nav>
+
+  <div id="minibar" class="glass">
+    <span id="mbIcon">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M9 18V6l10-2v11.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" stroke="currentColor" stroke-width="1.8"/><circle cx="16.5" cy="15.5" r="2.5" stroke="currentColor" stroke-width="1.8"/></svg>
+    </span>
+    <div id="mbMid">
+      <div id="mbTitle">未在播放</div>
+      <div id="mbArtist">—</div>
+      <div id="mbBar"><div id="mbTrack"><div id="mbFill"></div></div></div>
+    </div>
+    <button id="mbPlay" aria-label="播放或暂停">
+      <svg class="iconPlay" viewBox="0 0 24 24"><path d="M7.5 4.8v14.4c0 .8.9 1.3 1.6.9l11-7.2c.6-.4.6-1.3 0-1.7l-11-7.2c-.7-.4-1.6.1-1.6.8z" fill="currentColor"/></svg>
+      <svg class="iconPause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4.2" height="15" rx="1.3" fill="currentColor"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.3" fill="currentColor"/></svg>
+    </button>
+    <button id="mbClose" aria-label="关闭">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+
+  <div id="scrim"></div>
+  <section id="sheet" class="glass">
+    <div id="sheetGrab"></div>
+    <div id="sheetTitle"></div>
+    <div id="sheetOpts"></div>
+  </section>
+
+  <div id="toast"></div>
+  <div id="aiFlash"></div>
 </div>
-<div id="topbar">
-<div id="brand">
-<div id="bracket"></div>
-<div id="brandText">
-<div id="brandTitle">FOLIA STAGE</div>
-<div id="brandSub">觅声 · 随身影院</div>
-</div>
-</div>
-<div id="topRight">
-<div id="qualityBadge"><span class="dot"></span><span id="badgeText">高品</span></div>
-<button id="closeBtn" aria-label="关闭播放界面">
-<svg viewBox="0 0 24 24" fill="none"><path d="M5 5L19 19M19 5L5 19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-</button>
-</div>
-</div>
-<main id="stage">
-<div id="trackKicker"></div>
-<div id="lyricWrap">
-<div id="lyricGhost"></div>
-<div id="lyric"></div>
-</div>
-<div id="emptyHint"></div>
-</main>
-<div id="nextLyric"></div>
-<div id="bottom">
-<div id="pill">
-<button id="playBtn" aria-label="播放或暂停">
-<svg class="iconPlay" viewBox="0 0 24 24"><path d="M7.5 4.8v14.4c0 .8.9 1.3 1.6.9l11-7.2c.6-.4.6-1.3 0-1.7l-11-7.2c-.7-.4-1.6.1-1.6.8z" fill="currentColor"/></svg>
-<svg class="iconPause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4.2" height="15" rx="1.3" fill="currentColor"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.3" fill="currentColor"/></svg>
-<span class="spinner"></span>
-</button>
-<div id="mid">
-<div id="title">未在播放</div>
-<div id="progressRow">
-<span class="time" id="curTime">00:00</span>
-<div id="bar"><div id="barTrack"><div id="barFill"></div></div><div id="barKnob"></div></div>
-<span class="time" id="durTime">00:00</span>
-</div>
-</div>
-<button id="shuffleBtn" class="pillIcon" aria-label="随机播放">
-<svg viewBox="0 0 24 24" fill="none"><path d="M3 7h3.2c4.2 0 6.4 10 10.6 10H20M17 14l3 3-3 3M3 17h3.2c1.2 0 2.2-.8 3.1-1.9M20 7h-3.2c-1.2 0-2.2.8-3.1 1.9M17 4l3 3-3 3" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
-</button>
-<button id="lyricsBtn" class="pillIcon" aria-label="歌词">
-<svg viewBox="0 0 24 24" fill="none"><path d="M5 6h14M5 10.5h10M5 15h14M5 19.5h7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-</button>
-</div>
-<button id="knobBtn" aria-label="播放设置">
-<svg viewBox="0 0 24 24" fill="none"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M4 12h14" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="15" cy="7" r="2.2" stroke="currentColor" stroke-width="1.9"/><circle cx="9" cy="17" r="2.2" stroke="currentColor" stroke-width="1.9"/><circle cx="20" cy="12" r="2.2" stroke="currentColor" stroke-width="1.9" fill="#1b1919"/></svg>
-</button>
-</div>
-<div id="scrim"></div>
-<section id="sheet" class="sheet" aria-label="播放设置">
-<div class="grabber"></div>
-<div class="sheetTitle">NOW PLAYING</div>
-<div id="sheetTrack">未在播放</div>
-<div id="sheetMeta">—</div>
-<div class="transport">
-<button id="prevBtn" class="transportBtn" aria-label="上一首">
-<svg viewBox="0 0 24 24"><path d="M7 5v14M19 6.2v11.6c0 .7-.8 1.1-1.4.7l-8.8-5.8c-.5-.4-.5-1.1 0-1.5l8.8-5.8c.6-.4 1.4 0 1.4.8z" fill="currentColor"/></svg>
-</button>
-<button id="sheetPlayBtn" class="transportBtn main" aria-label="播放或暂停">
-<svg class="iconPlay" viewBox="0 0 24 24"><path d="M7.5 4.8v14.4c0 .8.9 1.3 1.6.9l11-7.2c.6-.4.6-1.3 0-1.7l-11-7.2c-.7-.4-1.6.1-1.6.8z" fill="currentColor"/></svg>
-<svg class="iconPause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4.2" height="15" rx="1.3" fill="currentColor"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.3" fill="currentColor"/></svg>
-</button>
-<button id="nextBtn" class="transportBtn" aria-label="下一首">
-<svg viewBox="0 0 24 24"><path d="M17 5v14M5 6.2v11.6c0 .7.8 1.1 1.4.7l8.8-5.8c.5-.4.5-1.1 0-1.5L6.4 5.4C5.8 5 5 5.4 5 6.2z" fill="currentColor"/></svg>
-</button>
-</div>
-<div class="section">
-<div class="sectionHead"><span class="sectionLabel">音质</span><span class="sectionHint">内置音源按可用音质切换</span></div>
-<div class="chipRow" id="qualityRow">
-<button class="chip" data-q="standard">标准</button>
-<button class="chip" data-q="high">高品</button>
-<button class="chip" data-q="lossless">无损</button>
-</div>
-</div>
-<div class="section">
-<div class="sectionHead"><span class="sectionLabel">循环模式</span><span class="sectionHint" id="repeatHint">关闭</span></div>
-<div class="chipRow" id="repeatRow">
-<button class="chip" data-mode="0">顺序播放</button>
-<button class="chip" data-mode="1">列表循环</button>
-<button class="chip" data-mode="2">单曲循环</button>
-</div>
-</div>
-<div id="sheetSource">左右滑动舞台可切歌</div>
-</section>
-<section id="lyricsPanel" aria-label="歌词">
-<div id="lyricsHead">
-<div id="lyricsHeadTitle">
-<div class="t1" id="lyricsTitle">歌词</div>
-<div class="t2" id="lyricsArtist">—</div>
-</div>
-<button id="lyricsClose" aria-label="关闭歌词">
-<svg viewBox="0 0 24 24" fill="none"><path d="M5 5L19 19M19 5L5 19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-</button>
-</div>
-<div id="lyricsList"></div>
-<div id="lyricsEmpty" class="hidden">这首歌暂时没有歌词</div>
-</section>
-</div>
+
 <script>
 (function () {
 'use strict';
+
+/* ============================== state ============================== */
+var LS_KEY = 'misheng.stage.';
+function lsGet(k, d) {
+  try { var v = localStorage.getItem(LS_KEY + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; }
+}
+function lsSet(k, v) {
+  try { localStorage.setItem(LS_KEY + k, JSON.stringify(v)); } catch (e) {}
+}
+
 var state = {
-track: null,
-playing: false,
-buffering: false,
-time: 0,
-duration: 0,
-lyrics: [],
-lyricIndex: -1,
-preferredQuality: 'high',
-shuffle: false,
-repeatMode: 0,
-quality: ''
+  track: null, playing: false, buffering: false, time: 0, duration: 0,
+  lyrics: [], lyricIndex: -1, preferredQuality: lsGet('quality', 'high'),
+  shuffle: false, repeatMode: Number(lsGet('repeat', 0)) || 0, lyricsLoading: false,
+  cover: '',
+  volume: lsGet('volume', 0.8),
+  smartTransition: lsGet('smartTransition', true),
+  audioEffect: lsGet('audioEffect', 'off'),
+  scene: lsGet('scene', 'off'),
+  lyricStyle: lsGet('lyricStyle', 'firework'),
+  bgType: lsGet('bgType', 'fade'),
+  transparentBg: !!lsGet('transparentBg', false),
+  themeMode: lsGet('themeMode', 'ai'),
+  themeId: lsGet('themeId', 'qingga-ziye'),
+  themeLight: !!lsGet('themeLight', false),
+  playlists: [], queue: [], currentIndex: -1,
+  favorite: false,
+  currentTab: lsGet('tab', 'control'),
+  lowPower: false,
+  spectrum: new Array(32).fill(0.3),
+  palette: null
 };
-var dragging = false;
-var dragRatio = 0;
-var displayedLyricKey = '__init__';
-var displayedNextKey = '__init__';
-var accentRGB = [214, 154, 102];
-var vizPhase = 0;
-var lastFrame = 0;
-var audioLevel = 0.6;
-var $ = function (id) { return document.getElementById(id); };
-var bgimg = $('bgimg');
-var lyricEl = $('lyric');
-var lyricGhost = $('lyricGhost');
-var nextLyricEl = $('nextLyric');
-var emptyHint = $('emptyHint');
-var titleEl = $('title');
-var stageTitleEl = $('trackKicker');
-var playBtn = $('playBtn');
-var sheetPlayBtn = $('sheetPlayBtn');
-var bar = $('bar');
-var fill = $('barFill');
-var knob = $('barKnob');
-var curTimeEl = $('curTime');
-var durTimeEl = $('durTime');
-var badgeText = $('badgeText');
-var shuffleBtn = $('shuffleBtn');
-var sheet = $('sheet');
-var scrim = $('scrim');
-var lyricsPanel = $('lyricsPanel');
-var lyricsList = $('lyricsList');
-var lyricsEmpty = $('lyricsEmpty');
-var qualityRow = $('qualityRow');
-var repeatRow = $('repeatRow');
-var repeatHint = $('repeatHint');
-var sheetSource = $('sheetSource');
-var canvas = $('viz');
-var ctx = canvas.getContext('2d');
-function post(action, data) {
-try {
-var payload = Object.assign({ action: action }, data || {});
-window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.folia &&
-window.webkit.messageHandlers.folia.postMessage(payload);
-} catch (e) {}
-}
-function fmt(sec) {
-if (!isFinite(sec) || sec < 0) sec = 0;
-var s = Math.floor(sec);
-var m = Math.floor(s / 60);
-var r = s % 60;
-return (m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r;
-}
+
+var AUDIO_EFFECTS = [
+  { id: 'off', label: '关闭' },
+  { id: 'live', label: '现场' },
+  { id: 'vocal', label: '人声' },
+  { id: 'studio', label: '录音室' },
+  { id: 'bass', label: '低音增强' }
+];
+var SCENES = [
+  { id: 'off', label: '关' },
+  { id: 'rain', label: '雨夜' },
+  { id: 'sunset', label: '落日' },
+  { id: 'neon', label: '霓虹' }
+];
+var BG_TYPES = [
+  { id: 'fade', label: '隐现' },
+  { id: 'cover', label: '封面' },
+  { id: 'blur', label: '模糊' }
+];
+var LYRIC_STYLES = [
+  { id: 'firework', label: '花火' },
+  { id: 'standard', label: '标准' }
+];
+var THEMES = [
+  { id: 'default', label: '默认' },
+  { id: 'ai', label: 'AI主题' },
+  { id: 'custom', label: '自定义' }
+];
+var REPEAT_LABEL = ['关闭循环', '列表循环', '单曲循环'];
+var lastSpectrumAt = 0;
+var spectrumNative = false;
+
+/* ============================== helpers ============================== */
+function $(id) { return document.getElementById(id); }
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
-function setQualityChips(q) {
-var chips = qualityRow.querySelectorAll('.chip');
-for (var i = 0; i < chips.length; i++) {
-chips[i].classList.toggle('active', chips[i].getAttribute('data-q') === q);
+function fmt(sec) {
+  if (!isFinite(sec) || sec < 0) sec = 0;
+  var s = Math.floor(sec), m = Math.floor(s / 60), r = s % 60;
+  return (m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r;
 }
+function post(action, data) {
+  try {
+    var payload = Object.assign({ action: action }, data || {});
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.folia) {
+      window.webkit.messageHandlers.folia.postMessage(payload);
+    }
+  } catch (e) {}
 }
-function setRepeatChips(mode) {
-var chips = repeatRow.querySelectorAll('.chip');
-for (var i = 0; i < chips.length; i++) {
-chips[i].classList.toggle('active', Number(chips[i].getAttribute('data-mode')) === mode);
+function toast(text) {
+  var t = $('toast');
+  t.textContent = text;
+  t.classList.add('show');
+  clearTimeout(toast._tm);
+  toast._tm = setTimeout(function () { t.classList.remove('show'); }, 1800);
 }
-repeatHint.textContent = mode === 0 ? '关闭' : (mode === 1 ? '列表循环' : '单曲循环');
+
+/* ============================== bridge: UI events ============================== */
+function bindTap(id, fn) { var el = $(id); if (el) el.addEventListener('click', fn); }
+
+/* ---------- sheet ---------- */
+var sheet = { open: false, onPick: null };
+function openSheet(title, options, current, onPick) {
+  $('sheetTitle').textContent = title;
+  var box = $('sheetOpts');
+  box.innerHTML = '';
+  options.forEach(function (opt) {
+    var row = document.createElement('button');
+    row.className = 'sheetOpt' + (opt.id === current ? ' on' : '');
+    row.innerHTML = '<span>' + opt.label + '</span>' +
+      (opt.id === current ? '<span class="check"><svg viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.5 4.5L19 7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>' : '');
+    row.addEventListener('click', function () { onPick(opt.id); closeSheet(); });
+    box.appendChild(row);
+  });
+  sheet.onPick = onPick;
+  $('sheet').classList.add('open');
+  $('scrim').classList.add('show');
+  sheet.open = true;
 }
-function updatePlayIcons() {
-playBtn.classList.toggle('playing', !!state.playing && !state.buffering);
-playBtn.classList.toggle('buffering', !!state.buffering);
-sheetPlayBtn.classList.toggle('playing', !!state.playing && !state.buffering);
-shuffleBtn.classList.toggle('active', !!state.shuffle);
-$('shuffleBtn').setAttribute('aria-pressed', state.shuffle ? 'true' : 'false');
+function closeSheet() {
+  $('sheet').classList.remove('open');
+  $('scrim').classList.remove('show');
+  sheet.open = false;
 }
-function backgroundForCover(dataUrl) {
-if (!dataUrl) {
-bgimg.classList.remove('show');
-return;
-}
-var probe = new Image();
-probe.onload = function () {
-try {
-var c = document.createElement('canvas');
-c.width = 28; c.height = 28;
-var g = c.getContext('2d');
-g.drawImage(probe, 0, 0, 28, 28);
-var d = g.getImageData(0, 0, 28, 28).data;
-var r = 0, gg = 0, b = 0, count = 0;
-for (var i = 0; i < d.length; i += 4) {
-var max = Math.max(d[i], d[i + 1], d[i + 2]);
-var min = Math.min(d[i], d[i + 1], d[i + 2]);
-var luma = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-if (luma < 18 || luma > 242) continue;
-var sat = max === 0 ? 0 : (max - min) / max;
-var weight = 1 + sat * 2.2;
-r += d[i] * weight; gg += d[i + 1] * weight; b += d[i + 2] * weight; count += weight;
-}
-if (count > 0) {
-r = Math.round(r / count); gg = Math.round(gg / count); b = Math.round(b / count);
-var mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
-if (mx - mn < 14) { r = 190; gg = 142; b = 104; }
-r = Math.round(r * 0.72 + 214 * 0.28);
-gg = Math.round(gg * 0.72 + 154 * 0.28);
-b = Math.round(b * 0.72 + 102 * 0.28);
-accentRGB = [r, gg, b];
-document.documentElement.style.setProperty('--accent-rgb', r + ', ' + gg + ', ' + b);
-document.documentElement.style.setProperty('--accent', 'rgb(' + r + ',' + gg + ',' + b + ')');
-}
-} catch (e) {}
-};
-probe.src = dataUrl;
-bgimg.src = dataUrl;
-bgimg.classList.add('show');
-}
-function lyricTextAt(index) {
-if (!state.lyrics || !state.lyrics.length) return '';
-if (index < 0 || index >= state.lyrics.length) return '';
-return state.lyrics[index].text || '';
-}
-function applyLyricFont(el, text) {
-var len = text.length;
-var vw = window.innerWidth;
-var size;
-if (len <= 1) size = 42;
-else if (len <= 2) size = 35;
-else if (len <= 4) size = 25;
-else if (len <= 7) size = 18.5;
-else if (len <= 11) size = 14;
-else if (len <= 18) size = 10.2;
-else if (len <= 30) size = 7.4;
-else size = 5.9;
-var px = Math.min(size * vw / 100, 230);
-el.style.fontSize = px + 'px';
-}
-function renderLyric(force) {
-var fallbackTitle = '';
-if (state.track) {
-if (!state.lyrics || !state.lyrics.length) {
-fallbackTitle = state.track.title || '';
-} else if (state.lyricIndex < 0 && !state.playing) {
-fallbackTitle = state.track.title || '';
-}
-}
-var current = lyricTextAt(state.lyricIndex);
-var text;
-if (current) {
-text = current;
-} else if (state.lyrics && state.lyrics.length && state.lyricIndex < 0) {
-text = state.playing ? '…' : (state.track ? state.track.title : '');
-} else {
-text = fallbackTitle || (state.track ? state.track.title : '');
-}
-if (!text) text = '未在播放';
-var key = text + '|' + window.innerWidth;
-if (!force && key === displayedLyricKey) return;
-var animate = displayedLyricKey !== '__init__' && displayedLyricKey !== key;
-if (animate) {
-lyricEl.classList.add('dim');
-lyricGhost.classList.add('dim');
-}
-var apply = function () {
-lyricEl.textContent = text;
-lyricGhost.textContent = text;
-applyLyricFont(lyricEl, text);
-applyLyricFont(lyricGhost, text);
-displayedLyricKey = key;
-lyricEl.classList.remove('dim');
-lyricGhost.classList.remove('dim');
-};
-if (animate) {
-setTimeout(apply, 150);
-} else {
-apply();
-}
-var next = lyricTextAt(state.lyricIndex + 1);
-if (next && next !== current) {
-if (next !== displayedNextKey) {
-nextLyricEl.textContent = next;
-displayedNextKey = next;
-}
-nextLyricEl.classList.add('show');
-} else {
-nextLyricEl.classList.remove('show');
-displayedNextKey = '__none__';
-}
-var hint = '';
-if (state.lyricsLoading) hint = '歌词加载中…';
-else if (state.lyrics && state.lyrics.length && state.lyricIndex < 0) hint = '前奏';
-else if (state.lyrics && state.lyrics.length && state.lyricIndex >= 0 && !lyricTextAt(state.lyricIndex)) hint = '间奏';
-if (hint) {
-emptyHint.textContent = hint;
-emptyHint.classList.add('show');
-} else {
-emptyHint.classList.remove('show');
-}
-renderLyricsPanel();
-}
-function renderLyricsPanel() {
-if (!state.lyrics || !state.lyrics.length) {
-lyricsList.innerHTML = '';
-lyricsEmpty.classList.remove('hidden');
-return;
-}
-lyricsEmpty.classList.add('hidden');
-var frag = document.createDocumentFragment();
-for (var i = 0; i < state.lyrics.length; i++) {
-var row = document.createElement('div');
-row.className = 'lyricRow' + (i === state.lyricIndex ? ' active' : '');
-row.textContent = state.lyrics[i].text || '···';
-row.setAttribute('data-i', String(i));
-row.setAttribute('data-t', String(state.lyrics[i].t || 0));
-frag.appendChild(row);
-}
-lyricsList.innerHTML = '';
-lyricsList.appendChild(frag);
-scrollActiveLyric(false);
-}
-function scrollActiveLyric(smooth) {
-if (!lyricsPanel.classList.contains('open')) return;
-var active = lyricsList.querySelector('.lyricRow.active');
-if (!active) return;
-var top = active.offsetTop - lyricsList.clientHeight * 0.42;
-lyricsList.scrollTo({ top: Math.max(0, top), behavior: smooth ? 'smooth' : 'auto' });
-}
-function updateActiveLyricRow() {
-var rows = lyricsList.querySelectorAll('.lyricRow');
-if (!rows.length) return;
-for (var i = 0; i < rows.length; i++) {
-rows[i].classList.toggle('active', i === state.lyricIndex);
-}
-}
-function renderProgress(time) {
-var d = state.duration > 0 ? state.duration : 0;
-var t = clamp(time || 0, 0, d > 0 ? d : (time || 0));
-var ratio = d > 0 ? clamp(t / d, 0, 1) : 0;
-if (dragging) {
-ratio = dragRatio;
-t = d > 0 ? d * dragRatio : 0;
-}
-fill.style.width = (ratio * 100).toFixed(2) + '%';
-knob.style.left = (ratio * 100).toFixed(2) + '%';
-curTimeEl.textContent = fmt(t);
-durTimeEl.textContent = fmt(d);
-}
+$('scrim').addEventListener('click', closeSheet);
+
+/* ============================== render ============================== */
 function applyTrackMeta() {
-var tr = state.track || {};
-titleEl.textContent = tr.title || '未在播放';
-$('sheetTrack').textContent = tr.title || '未在播放';
-var meta = [];
-if (tr.artist) meta.push(tr.artist);
-if (tr.album) meta.push(tr.album);
-$('sheetMeta').textContent = meta.length ? meta.join(' · ') : '—';
-$('lyricsTitle').textContent = tr.title || '歌词';
-$('lyricsArtist').textContent = tr.artist || '—';
-var kicker = [];
-if (tr.source) kicker.push(tr.source);
-if (tr.quality) kicker.push(tr.quality);
-stageTitleEl.textContent = kicker.join('  ·  ');
-badgeText.textContent = tr.quality || '高品';
-var srcLine = [];
-if (tr.source) srcLine.push('音源：' + tr.source);
-if (tr.quality) srcLine.push(tr.quality);
-sheetSource.textContent = (srcLine.length ? srcLine.join('  ·  ') + '  ·  ' : '') + '左右滑动舞台可切歌';
+  var tr = state.track || {};
+  var title = tr.title || '未在播放';
+  var artist = tr.artist || '—';
+  $('headTitle').textContent = title;
+  $('headArtist').textContent = artist;
+  $('coverTitle').textContent = title;
+  $('coverArtist').textContent = artist;
+  $('mbTitle').textContent = title;
+  $('mbArtist').textContent = artist;
+  var cover = state.cover || '';
+  if (cover) {
+    $('headCover').src = cover;
+    $('disc').src = cover;
+    $('bgimg').src = cover;
+    $('bgimg').classList.add('show');
+  } else {
+    $('headCover').removeAttribute('src');
+    $('disc').removeAttribute('src');
+    $('bgimg').classList.remove('show');
+  }
+  var q = (tr.quality || state.preferredQuality || 'high');
+  $('qualityPage').querySelectorAll('.qCard').forEach(function (c) {
+    c.classList.toggle('active', c.getAttribute('data-q') === q);
+  });
 }
+
+function renderPlayIcons() {
+  var playing = !!state.playing && !state.buffering;
+  $('mbPlay').classList.toggle('playing', playing);
+  $('coverPlayBtn').classList.toggle('playing', playing);
+  $('discWrap').classList.toggle('paused', !playing);
+}
+
+function renderRepeat() {
+  $('repeatLabel').textContent = REPEAT_LABEL[state.repeatMode] || REPEAT_LABEL[0];
+}
+
+function renderVolume() {
+  var v = clamp(state.volume, 0, 1);
+  $('volFill').style.width = (v * 100).toFixed(1) + '%';
+  $('volKnob').style.left = (v * 100).toFixed(1) + '%';
+  $('volPct').textContent = Math.round(v * 100) + '%';
+}
+
+function renderControls() {
+  // scene
+  var sc = SCENES.find(function (x) { return x.id === state.scene; });
+  $('sceneValue').textContent = sc ? sc.label : state.scene;
+  // lyric style
+  var ls = LYRIC_STYLES.find(function (x) { return x.id === state.lyricStyle; });
+  $('lyricStyleValue').textContent = ls ? ls.label : state.lyricStyle;
+  var other = LYRIC_STYLES.find(function (x) { return x.id !== state.lyricStyle; });
+  $('lyricStylePill').textContent = other ? other.label : '';
+  // bg type
+  var bg = BG_TYPES.find(function (x) { return x.id === state.bgType; });
+  $('bgTypeValue').textContent = bg ? bg.label : state.bgType;
+  // transparent
+  $('transparentSwitch').classList.toggle('on', state.transparentBg);
+  document.body.classList.toggle('transparent', state.transparentBg);
+  // theme seg
+  document.querySelectorAll('.seg').forEach(function (s) {
+    s.classList.toggle('on', s.getAttribute('data-theme') === state.themeMode);
+  });
+  // day/night
+  $('dayBtn').classList.toggle('on', state.themeLight);
+  $('nightBtn').classList.toggle('on', !state.themeLight);
+  document.body.classList.toggle('day', state.themeLight);
+  // theme name
+  var nameMap = { 'qingga-ziye': '青芥子夜 Built…' };
+  $('themeName').textContent = state.themeMode === 'ai' ? (nameMap[state.themeId] || 'AI 生成主题') :
+    (state.themeMode === 'custom' ? '自定义主题' : '默认主题');
+}
+
+function renderLyrics() {
+  var list = $('lyricList');
+  var empty = $('lyricEmpty');
+  if (!state.lyrics || !state.lyrics.length) {
+    list.innerHTML = '';
+    empty.classList.remove('hidden');
+    return;
+  }
+  empty.classList.add('hidden');
+  list.innerHTML = '';
+  state.lyrics.forEach(function (ly, i) {
+    var row = document.createElement('div');
+    row.className = 'lRow' + (i === state.lyricIndex ? ' active' : '');
+    var text = ly.text || '···';
+    if (state.lyricStyle === 'standard') {
+      var chars = text.split('');
+      chars.forEach(function (ch) {
+        var w = document.createElement('span');
+        w.className = 'w';
+        w.textContent = ch;
+        row.appendChild(w);
+      });
+    } else {
+      row.textContent = text;
+    }
+    row.setAttribute('data-i', String(i));
+    row.setAttribute('data-t', String(ly.t || 0));
+    list.appendChild(row);
+  });
+  scrollActiveLyric();
+}
+
+function scrollActiveLyric() {
+  var active = $('lyricList').querySelector('.lRow.active');
+  if (!active) return;
+  var top = active.offsetTop - $('lyricList').clientHeight * 0.42;
+  $('lyricList').scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+}
+
+function updateActiveRow() {
+  var rows = $('lyricList').querySelectorAll('.lRow');
+  rows.forEach(function (r, i) { r.classList.toggle('active', i === state.lyricIndex); });
+  if (state.lyricStyle === 'standard') applyWordHighlight();
+  scrollActiveLyric();
+}
+
+function applyWordHighlight() {
+  var rows = $('lyricList').querySelectorAll('.lRow');
+  var idx = state.lyricIndex;
+  var cur = state.lyrics[idx];
+  if (!cur) return;
+  var next = state.lyrics[idx + 1];
+  var t0 = cur.t || 0, t1 = next ? (next.t || t0 + 4) : t0 + 4;
+  var ratio = clamp((state.time - t0) / Math.max(0.1, t1 - t0), 0, 1);
+  rows.forEach(function (r, i) {
+    var ws = r.querySelectorAll('.w');
+    if (!ws.length) return;
+    if (i !== idx) { ws.forEach(function (w) { w.style.opacity = ''; }); return; }
+    var n = ws.length;
+    var lit = Math.ceil(ratio * n);
+    ws.forEach(function (w, k) { w.style.opacity = k < lit ? '1' : '0.38'; });
+  });
+}
+
+function renderQueue() {
+  var box = $('queuePage');
+  box.innerHTML = '';
+  if (!state.queue || !state.queue.length) {
+    box.innerHTML = '<div class="lRow dimtext" style="padding-top:30vh">当前列表为空</div>';
+    return;
+  }
+  state.queue.forEach(function (item, i) {
+    var row = document.createElement('button');
+    row.className = 'qRow' + (i === state.currentIndex ? ' active' : '');
+    row.innerHTML = '<span class="qIdx">' + (i + 1) + '</span>' +
+      '<div class="qMeta"><div class="qTitle"></div><div class="qArtist"></div></div>' +
+      (i === state.currentIndex ? '<span class="qNow">播放中</span>' : '');
+    row.querySelector('.qTitle').textContent = item.title || ('第 ' + (i + 1) + ' 首');
+    row.querySelector('.qArtist').textContent = item.artist || '';
+    row.addEventListener('click', function () {
+      post('playIndex', { value: i });
+    });
+    box.appendChild(row);
+  });
+}
+
+function renderProgress() {
+  var d = state.duration > 0 ? state.duration : 0;
+  var t = clamp(state.time || 0, 0, d > 0 ? d : (state.time || 0));
+  var ratio = d > 0 ? clamp(t / d, 0, 1) : 0;
+  $('mbFill').style.width = (ratio * 100).toFixed(2) + '%';
+}
+
+function switchTab(tab) {
+  state.currentTab = tab;
+  lsSet('tab', tab);
+  document.querySelectorAll('.tab').forEach(function (t) {
+    t.classList.toggle('on', t.getAttribute('data-tab') === tab);
+  });
+  document.querySelectorAll('.page').forEach(function (p) { p.classList.remove('active'); });
+  var map = { cover: 'coverPage', lyric: 'lyricPage', control: 'controlPage', queue: 'queuePage', quality: 'qualityPage' };
+  $(map[tab]).classList.add('active');
+  if (tab === 'lyric') renderLyrics();
+  if (tab === 'queue') renderQueue();
+}
+
+/* ============================== background renderer ============================== */
+var bgCanvas = $('bgCanvas'), bgCtx2d = null, gl = null, glProg = null, glUniforms = {};
+var glOK = false;
+var SPECTRUM_N = 32;
+
+function initGL() {
+  try {
+    gl = bgCanvas.getContext('webgl', { antialias: false, alpha: true, preserveDrawingBuffer: false }) ||
+         bgCanvas.getContext('experimental-webgl');
+    if (!gl) throw new Error('webgl unavailable');
+    var vs = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+    var fs = [
+      'precision mediump float;',
+      'uniform vec2 uRes; uniform float uTime; uniform float uLevel; uniform float uLow;',
+      'uniform vec3 uPal[3]; uniform float uSpec[32];',
+      'void main(){',
+      '  vec2 uv = gl_FragCoord.xy / uRes;',
+      '  vec2 p = uv - vec2(0.5, 0.42);',
+      '  p.x *= uRes.x / uRes.y;',
+      '  float d = length(p);',
+      '  vec3 col = vec3(0.043,0.039,0.047);',
+      '  float breathe = 0.75 + 0.25 * sin(uTime * 1.3) * uLevel;',
+      '  for(int i=0;i<3;i++){',
+      '    vec2 c = vec2(0.5 - 0.35 + float(i)*0.35, 0.55 - float(i)*0.12);',
+      '    c.x *= uRes.x/uRes.y;',
+      '    vec2 q = uv - c; q.x *= uRes.x/uRes.y;',
+      '    float dd = length(q);',
+      '    float r = 0.55 + 0.12 * uLevel * sin(uTime*1.7 + float(i));',
+      '    col += uPal[i] * (0.16 * breathe) * smoothstep(r, 0.0, dd);',
+      '  }',
+      '  for(int i=0;i<32;i++){',
+      '    float bx = float(i)/31.0;',
+      '    float h = uSpec[i] * 0.18 * uLevel;',
+      '    float band = smoothstep(0.02, 0.0, abs(uv.x - bx)) * smoothstep(h, h-0.03, uv.y);',
+      '    col += uPal[1] * band * 0.08;',
+      '  }',
+      '  col *= 1.0 - 0.55 * smoothstep(0.35, 0.9, d);',
+      '  gl_FragColor = vec4(col, 1.0);',
+      '}'
+    ].join('\n');
+    function sh(type, src) {
+      var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      return s;
+    }
+    glProg = gl.createProgram();
+    gl.attachShader(glProg, sh(gl.VERTEX_SHADER, vs));
+    gl.attachShader(glProg, sh(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(glProg);
+    if (!gl.getProgramParameter(glProg, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(glProg));
+    gl.useProgram(glProg);
+    var buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+    var loc = gl.getAttribLocation(glProg, 'p');
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    ['uRes','uTime','uLevel','uLow'].forEach(function (n) { glUniforms[n] = gl.getUniformLocation(glProg, n); });
+    glUniforms.uPal = gl.getUniformLocation(glProg, 'uPal[0]');
+    glUniforms.uSpec = gl.getUniformLocation(glProg, 'uSpec[0]');
+    glOK = true;
+    return true;
+  } catch (e) {
+    glOK = false; gl = null;
+    try { bgCtx2d = bgCanvas.getContext('2d'); } catch (_) { bgCtx2d = null; }
+    return false;
+  }
+}
+
+function paletteColors() {
+  if (state.palette && state.palette.length >= 3) return state.palette;
+  if (state.themeMode === 'default') return [[214,154,102],[180,120,90],[120,90,120]];
+  return [[160,140,255],[120,100,230],[232,180,138]];
+}
+
+function resizeBg() {
+  var dpr = state.lowPower ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+  bgCanvas.width = Math.round(window.innerWidth * dpr);
+  bgCanvas.height = Math.round(window.innerHeight * dpr);
+  bgCanvas.style.width = window.innerWidth + 'px';
+  bgCanvas.style.height = window.innerHeight + 'px';
+  if (glOK) gl.viewport(0, 0, bgCanvas.width, bgCanvas.height);
+  else if (bgCtx2d) bgCtx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function drawBGGL(time, level, spec) {
+  var pal = paletteColors();
+  gl.uniform2f(glUniforms.uRes, bgCanvas.width, bgCanvas.height);
+  gl.uniform1f(glUniforms.uTime, time);
+  gl.uniform1f(glUniforms.uLevel, level);
+  gl.uniform1f(glUniforms.uLow, state.lowPower ? 1 : 0);
+  var palF = new Float32Array(9);
+  pal.forEach(function (c, i) { palF[i*3] = c[0]/255; palF[i*3+1] = c[1]/255; palF[i*3+2] = c[2]/255; });
+  gl.uniform3fv(glUniforms.uPal, palF);
+  gl.uniform1fv(glUniforms.uSpec, new Float32Array(spec));
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+
+function drawBG2D(time, level, spec) {
+  var ctx = bgCtx2d; if (!ctx) return;
+  var w = window.innerWidth, h = window.innerHeight;
+  ctx.clearRect(0, 0, w, h);
+  var pal = paletteColors();
+  var breathe = 0.75 + 0.25 * Math.sin(time * 1.3) * level;
+  pal.forEach(function (c, i) {
+    var cx = w * (0.25 + i * 0.25), cy = h * (0.55 - i * 0.12);
+    var r = Math.max(w, h) * (0.42 + 0.08 * level * Math.sin(time * 1.7 + i));
+    var g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + (0.16 * breathe).toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  });
+  if (!state.lowPower) {
+    var bw = w / SPECTRUM_N;
+    for (var i = 0; i < SPECTRUM_N; i++) {
+      var bh = spec[i] * h * 0.16 * level;
+      ctx.fillStyle = 'rgba(' + pal[1][0] + ',' + pal[1][1] + ',' + pal[1][2] + ',0.10)';
+      ctx.fillRect(i * bw, h - bh, bw - 1, bh);
+    }
+  }
+}
+
+/* ---------- firework particles ---------- */
+var fxCanvas = $('fxCanvas'), fxCtx = fxCanvas.getContext('2d');
+var particles = [];
+function resizeFX() {
+  var dpr = state.lowPower ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+  fxCanvas.width = Math.round(window.innerWidth * dpr);
+  fxCanvas.height = Math.round(window.innerHeight * dpr);
+  fxCanvas.style.width = window.innerWidth + 'px';
+  fxCanvas.style.height = window.innerHeight + 'px';
+  fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+function spawnBurst(x, y, strength) {
+  var max = state.lowPower ? 14 : 34;
+  var n = Math.round(max * (0.6 + strength * 0.6));
+  var pal = paletteColors();
+  for (var i = 0; i < n; i++) {
+    var ang = Math.random() * Math.PI * 2;
+    var sp = (1.2 + Math.random() * 3.4) * (0.7 + strength);
+    var c = pal[Math.floor(Math.random() * pal.length)];
+    particles.push({
+      x: x, y: y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
+      life: 1, decay: 0.012 + Math.random() * 0.014,
+      r: 1.6 + Math.random() * 2.2,
+      c: c
+    });
+  }
+}
+function drawFX(dt, time, level, spec) {
+  fxCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+  var firework = state.lyricStyle === 'firework' && state.currentTab === 'lyric' && !state.lowPower;
+  if (firework) {
+    // beat-driven bursts from spectrum low-mid energy
+    var energy = 0;
+    for (var i = 0; i < 8; i++) energy += spec[i];
+    energy /= 8;
+    if (Math.random() < (0.02 + energy * 0.12) || Math.sin(time * 2.1) > 0.96) {
+      spawnBurst(window.innerWidth * (0.25 + Math.random() * 0.5), window.innerHeight * (0.25 + Math.random() * 0.35), energy);
+    }
+  }
+  // update
+  var g = 0.045;
+  particles = particles.filter(function (p) { return p.life > 0; });
+  particles.forEach(function (p) {
+    p.x += p.vx; p.y += p.vy; p.vy += g; p.vx *= 0.985; p.vy *= 0.985;
+    p.life -= p.decay;
+    fxCtx.globalAlpha = Math.max(0, p.life);
+    fxCtx.fillStyle = 'rgb(' + p.c[0] + ',' + p.c[1] + ',' + p.c[2] + ')';
+    fxCtx.beginPath();
+    fxCtx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    fxCtx.fill();
+  });
+  fxCtx.globalAlpha = 1;
+}
+
+/* ---------- main loop ---------- */
+var lastFrame = 0, lastFXFrame = 0;
+function loop(ts) {
+  var time = ts / 1000;
+  var dt = lastFrame ? Math.min(0.05, (ts - lastFrame) / 1000) : 0.016;
+  lastFrame = ts;
+
+  // spectrum self-drive when native silent
+  if (!spectrumNative || (Date.now() - lastSpectrumAt > 1200)) {
+    for (var i = 0; i < SPECTRUM_N; i++) {
+      var base = 0.35 + 0.3 * Math.sin(time * 2.2 + i * 0.5) + 0.15 * Math.sin(time * 5.1 + i * 0.23);
+      state.spectrum[i] = clamp(base + (Math.random() - 0.5) * 0.2, 0, 1);
+    }
+  }
+  var level = state.playing ? 0.6 + 0.4 * state.spectrum[0] : 0.35;
+
+  var low = state.lowPower;
+  var frameSkip = low ? 2 : 1;
+  if (Math.floor(ts / 16) % frameSkip === 0) {
+    if (glOK) drawBGGL(time, level, state.spectrum); else drawBG2D(time, level, state.spectrum);
+  }
+  if (!low && ts - lastFXFrame > (1000 / 30)) {
+    drawFX(dt, time, level, state.spectrum);
+    lastFXFrame = ts;
+  }
+  requestAnimationFrame(loop);
+}
+
+/* ============================== event bindings ============================== */
+bindTap('mbPlay', function () { post('playPause'); });
+bindTap('coverPlayBtn', function () { post('playPause'); });
+bindTap('prevBtn', function () { post('previous'); });
+bindTap('nextBtn', function () { post('next'); });
+bindTap('mbClose', function () { post('close'); });
+bindTap('heartBtn', function () {
+  state.favorite = !state.favorite;
+  $('heartBtn').classList.toggle('on', state.favorite);
+});
+
+// volume slider
+(function () {
+  var slider = $('volSlider'), dragging = false;
+  function setFromEvent(ev) {
+    var rect = slider.getBoundingClientRect();
+    var x = ev.touches && ev.touches.length ? ev.touches[0].clientX : (ev.changedTouches && ev.changedTouches.length ? ev.changedTouches[0].clientX : ev.clientX);
+    var v = clamp((x - rect.left) / Math.max(1, rect.width), 0, 1);
+    state.volume = v; lsSet('volume', v); renderVolume();
+    post('setVolume', { value: v });
+  }
+  slider.addEventListener('pointerdown', function (ev) { dragging = true; slider.setPointerCapture(ev.pointerId); setFromEvent(ev); });
+  slider.addEventListener('pointermove', function (ev) { if (dragging) setFromEvent(ev); });
+  slider.addEventListener('pointerup', function () { dragging = false; });
+  slider.addEventListener('pointercancel', function () { dragging = false; });
+  bindTap('volMute', function () {
+    state.volume = state.volume > 0 ? 0 : 0.8;
+    lsSet('volume', state.volume); renderVolume();
+    post('setVolume', { value: state.volume });
+  });
+})();
+
+// repeat cycle
+bindTap('repeatCard', function () {
+  state.repeatMode = (state.repeatMode + 1) % 3;
+  lsSet('repeat', state.repeatMode);
+  renderRepeat();
+  post('setRepeat', { value: state.repeatMode });
+});
+
+// smart transition
+bindTap('smartCard', function () {
+  state.smartTransition = !state.smartTransition;
+  lsSet('smartTransition', state.smartTransition);
+  $('smartCard').style.opacity = state.smartTransition ? '1' : '0.55';
+  post('setSmartTransition', { value: state.smartTransition });
+  toast(state.smartTransition ? '智能过渡已开启' : '智能过渡已关闭');
+});
+
+// audio effect
+bindTap('effectCard', function () {
+  openSheet('音频效果器', AUDIO_EFFECTS, state.audioEffect, function (id) {
+    state.audioEffect = id; lsSet('audioEffect', id);
+    post('setAudioEffect', { value: id });
+  });
+});
+
+// scene
+bindTap('sceneRow', function () {
+  openSheet('场景', SCENES, state.scene, function (id) {
+    state.scene = id; lsSet('scene', id); renderControls();
+    post('setScene', { value: id });
+  });
+});
+
+// lyric style
+bindTap('lyricStyleRow', function () {
+  openSheet('歌词样式', LYRIC_STYLES, state.lyricStyle, function (id) {
+    state.lyricStyle = id; lsSet('lyricStyle', id); renderControls(); renderLyrics();
+    post('setLyricStyle', { value: id });
+  });
+});
+$('lyricStylePill').addEventListener('click', function (ev) {
+  ev.stopPropagation();
+  state.lyricStyle = state.lyricStyle === 'firework' ? 'standard' : 'firework';
+  lsSet('lyricStyle', state.lyricStyle); renderControls(); renderLyrics();
+  post('setLyricStyle', { value: state.lyricStyle });
+});
+
+// bg type
+bindTap('bgTypeRow', function () {
+  openSheet('背景类型', BG_TYPES, state.bgType, function (id) {
+    state.bgType = id; lsSet('bgType', id); renderControls();
+    post('setBgType', { value: id });
+  });
+});
+
+// mix chip: local blend toggle (cover mix)
+bindTap('mixChip', function () {
+  state.mix = !state.mix;
+  $('mixChip').style.background = state.mix ? 'rgba(160,140,255,0.22)' : '';
+  post('setBgType', { value: state.bgType, mix: !!state.mix });
+  toast(state.mix ? '混合已开启' : '混合已关闭');
+});
+
+// cover & theme -> jump to cover tab
+bindTap('coverThemeChip', function () { switchTab('cover'); });
+
+// transparent bg
+bindTap('transparentSwitch', function () {
+  state.transparentBg = !state.transparentBg;
+  lsSet('transparentBg', state.transparentBg);
+  renderControls();
+  post('setTransparentBg', { value: state.transparentBg, opaque: !state.transparentBg });
+});
+
+// theme segmented
+document.querySelectorAll('.seg').forEach(function (seg) {
+  seg.addEventListener('click', function () {
+    state.themeMode = seg.getAttribute('data-theme');
+    lsSet('themeMode', state.themeMode);
+    renderControls();
+    post('setTheme', { mode: state.themeMode, id: state.themeId, light: state.themeLight });
+  });
+});
+bindTap('paletteBtn', function () { toast('自定义调色盘即将开放'); });
+
+// day/night
+bindTap('dayBtn', function () { setThemeLight(true); });
+bindTap('nightBtn', function () { setThemeLight(false); });
+function setThemeLight(light) {
+  state.themeLight = light; lsSet('themeLight', light); renderControls();
+  post('setTheme', { mode: state.themeMode, id: state.themeId, light: light });
+}
+
+// generate AI theme
+bindTap('genAiBtn', function () {
+  post('generateAITheme', {});
+  // local immediate feedback: flash + pick a palette
+  var palettes = [
+    [[160,140,255],[120,100,230],[232,180,138]],
+    [[255,150,150],[230,110,130],[180,120,220]],
+    [[120,210,190],[90,170,180],[200,170,230]],
+    [[255,190,120],[230,140,90],[170,150,220]]
+  ];
+  state.palette = palettes[Math.floor(Math.random() * palettes.length)];
+  state.themeMode = 'ai';
+  state.themeId = 'local-ai-' + Date.now();
+  lsSet('themeMode', state.themeMode); lsSet('themeId', state.themeId);
+  var flash = $('aiFlash');
+  flash.classList.add('show');
+  setTimeout(function () { flash.classList.remove('show'); }, 600);
+  renderControls();
+  toast('AI 主题已生成');
+  post('setTheme', { mode: 'ai', id: state.themeId, light: state.themeLight });
+});
+
+// tabs
+document.querySelectorAll('.tab').forEach(function (t) {
+  t.addEventListener('click', function () { switchTab(t.getAttribute('data-tab')); });
+});
+
+// quality
+$('qualityPage').querySelectorAll('.qCard').forEach(function (c) {
+  c.addEventListener('click', function () {
+    var q = c.getAttribute('data-q');
+    state.preferredQuality = q; lsSet('quality', q);
+    renderPlayIcons();
+    post('quality', { value: q });
+  });
+});
+
+// lyric row click -> seek
+$('lyricList').addEventListener('click', function (ev) {
+  var row = ev.target.closest ? ev.target.closest('.lRow') : null;
+  if (!row) return;
+  var t = Number(row.getAttribute('data-t')) || 0;
+  post('seek', { value: t });
+  state.time = t;
+  state.lyricIndex = Number(row.getAttribute('data-i'));
+  updateActiveRow();
+});
+
+// small icons decorative
+document.querySelectorAll('.sIcon').forEach(function (s) {
+  s.addEventListener('click', function () {
+    document.querySelectorAll('.sIcon').forEach(function (x) { x.classList.remove('on'); });
+    s.classList.add('on');
+  });
+});
+
+/* ============================== Folia public API ============================== */
 window.Folia = {
-update: function (s) {
-if (!s) return;
-var prevTrackToken = state.track ? state.track.token : null;
-state.track = s.track || null;
-state.playing = !!s.playing;
-state.buffering = !!s.buffering;
-state.duration = Number(s.duration) || 0;
-state.time = Number(s.time) || 0;
-state.lyrics = Array.isArray(s.lyrics) ? s.lyrics : [];
-state.lyricIndex = typeof s.lyricIndex === 'number' ? s.lyricIndex : -1;
-state.preferredQuality = s.preferredQuality || 'high';
-state.shuffle = !!s.shuffle;
-state.repeatMode = Number(s.repeatMode) || 0;
-state.lyricsLoading = !!s.lyricsLoading;
-state.quality = (s.track && s.track.quality) || '';
-var newToken = state.track ? state.track.token : null;
-if (s.cover && s.cover !== window.__lastCover) {
-window.__lastCover = s.cover;
-backgroundForCover(s.cover);
-} else if (!s.cover) {
-window.__lastCover = '';
-backgroundForCover('');
-}
-applyTrackMeta();
-setQualityChips(state.preferredQuality);
-setRepeatChips(state.repeatMode);
-updatePlayIcons();
-renderProgress(state.time);
-if (prevTrackToken !== newToken) {
-displayedNextKey = '__init__';
-lyricsList.scrollTop = 0;
-}
-renderLyric(prevTrackToken !== newToken);
-},
-tick: function (t) {
-if (!t) return;
-state.playing = !!t.playing;
-state.buffering = !!t.buffering;
-state.time = Number(t.time) || 0;
-if (typeof t.duration === 'number' && isFinite(t.duration) && t.duration > 0) state.duration = t.duration;
-var prevIdx = state.lyricIndex;
-state.lyricIndex = typeof t.lyricIndex === 'number' ? t.lyricIndex : state.lyricIndex;
-if (t.lyricsLoading !== undefined) state.lyricsLoading = !!t.lyricsLoading;
-state.shuffle = !!t.shuffle;
-state.repeatMode = Number(t.repeatMode) || 0;
-state.preferredQuality = t.preferredQuality || state.preferredQuality;
-updatePlayIcons();
-setQualityChips(state.preferredQuality);
-setRepeatChips(state.repeatMode);
-renderProgress(state.time);
-if (prevIdx !== state.lyricIndex) {
-renderLyric(false);
-updateActiveLyricRow();
-scrollActiveLyric(true);
-}
-}
+  update: function (s) {
+    if (!s) return;
+    var prevToken = state.track ? state.track.token : null;
+    state.track = s.track || state.track || null;
+    state.playing = !!s.playing;
+    state.buffering = !!s.buffering;
+    if (typeof s.duration === 'number' && isFinite(s.duration) && s.duration > 0) state.duration = s.duration;
+    if (typeof s.time === 'number') state.time = s.time;
+    if (Array.isArray(s.lyrics)) state.lyrics = s.lyrics;
+    if (typeof s.lyricIndex === 'number') state.lyricIndex = s.lyricIndex;
+    state.preferredQuality = s.preferredQuality || state.preferredQuality;
+    state.shuffle = !!s.shuffle;
+    state.repeatMode = Number(s.repeatMode) || state.repeatMode;
+    state.lyricsLoading = !!s.lyricsLoading;
+    state.cover = s.cover || state.cover || '';
+    if (s.volume !== undefined) state.volume = clamp(Number(s.volume), 0, 1);
+    if (s.smartTransition !== undefined) state.smartTransition = !!s.smartTransition;
+    if (s.audioEffect !== undefined) state.audioEffect = String(s.audioEffect);
+    if (s.scene !== undefined) state.scene = String(s.scene);
+    if (s.lyricStyle !== undefined) state.lyricStyle = String(s.lyricStyle);
+    if (s.bgType !== undefined) state.bgType = String(s.bgType);
+    if (s.transparentBg !== undefined) state.transparentBg = !!s.transparentBg;
+    if (s.themeMode !== undefined) state.themeMode = String(s.themeMode);
+    if (s.themeId !== undefined) state.themeId = String(s.themeId);
+    if (s.themeLight !== undefined) state.themeLight = !!s.themeLight;
+    if (Array.isArray(s.playlists)) state.playlists = s.playlists;
+    if (Array.isArray(s.queue)) state.queue = s.queue;
+    if (typeof s.currentIndex === 'number') state.currentIndex = s.currentIndex;
+    if (prevToken !== (state.track ? state.track.token : null)) {
+      $('lyricList').scrollTop = 0;
+    }
+    applyTrackMeta(); renderPlayIcons(); renderRepeat(); renderVolume(); renderControls();
+    renderLyrics(); renderQueue(); renderProgress();
+  },
+  tick: function (t) {
+    if (!t) return;
+    state.playing = !!t.playing;
+    state.buffering = !!t.buffering;
+    state.time = Number(t.time) || 0;
+    if (typeof t.duration === 'number' && isFinite(t.duration) && t.duration > 0) state.duration = t.duration;
+    var prevIdx = state.lyricIndex;
+    state.lyricIndex = typeof t.lyricIndex === 'number' ? t.lyricIndex : state.lyricIndex;
+    if (t.lyricsLoading !== undefined) state.lyricsLoading = !!t.lyricsLoading;
+    if (t.shuffle !== undefined) state.shuffle = !!t.shuffle;
+    if (t.repeatMode !== undefined) state.repeatMode = Number(t.repeatMode);
+    if (t.preferredQuality) state.preferredQuality = t.preferredQuality;
+    renderPlayIcons(); renderProgress();
+    if (prevIdx !== state.lyricIndex) updateActiveRow();
+    else if (state.lyricStyle === 'standard') applyWordHighlight();
+  },
+  spectrum: function (arr) {
+    if (!Array.isArray(arr) || !arr.length) return;
+    spectrumNative = true; lastSpectrumAt = Date.now();
+    var out = new Array(SPECTRUM_N).fill(0);
+    for (var i = 0; i < SPECTRUM_N; i++) {
+      var idx = Math.round(i * (arr.length - 1) / (SPECTRUM_N - 1));
+      out[i] = clamp(Number(arr[idx]) || 0, 0, 1);
+    }
+    state.spectrum = out;
+  },
+  setLowPower: function (on) {
+    state.lowPower = !!on;
+    document.body.classList.toggle('lowpower', state.lowPower);
+    particles = [];
+  },
+  toast: function (text) { if (text) toast(String(text)); },
+  aiTheme: function (payload) {
+    if (payload && Array.isArray(payload.palette) && payload.palette.length >= 3) {
+      state.palette = payload.palette.map(function (c) {
+        return Array.isArray(c) ? c : [c[0] || 160, c[1] || 140, c[2] || 255];
+      });
+    }
+    if (payload && payload.themeId) state.themeId = String(payload.themeId);
+    if (payload && payload.mode) state.themeMode = String(payload.mode);
+    renderControls();
+  },
+  debugState: function () {
+    return JSON.parse(JSON.stringify({
+      state: state, particles: particles.length, glOK: glOK,
+      currentTab: state.currentTab, sheetOpen: sheet.open,
+      reducedMotion: window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    }));
+  }
 };
-function togglePlay() { post('playPause'); }
-playBtn.addEventListener('click', togglePlay);
-sheetPlayBtn.addEventListener('click', togglePlay);
-$('prevBtn').addEventListener('click', function () { post('previous'); });
-$('nextBtn').addEventListener('click', function () { post('next'); });
-shuffleBtn.addEventListener('click', function () { post('toggleShuffle'); });
-$('closeBtn').addEventListener('click', function () { post('close'); });
-function openSheet(open) {
-sheet.classList.toggle('open', open);
-scrim.classList.toggle('show', open);
-}
-$('knobBtn').addEventListener('click', function () { openSheet(!sheet.classList.contains('open')); });
-scrim.addEventListener('click', function () {
-openSheet(false);
-lyricsPanel.classList.remove('open');
-});
-$('lyricsBtn').addEventListener('click', function () {
-openSheet(false);
-lyricsPanel.classList.toggle('open');
-if (lyricsPanel.classList.contains('open')) {
-updateActiveLyricRow();
-scrollActiveLyric(false);
-}
-});
-$('lyricsClose').addEventListener('click', function () { lyricsPanel.classList.remove('open'); });
-lyricsList.addEventListener('click', function (ev) {
-var row = ev.target.closest ? ev.target.closest('.lyricRow') : null;
-if (!row) return;
-var t = Number(row.getAttribute('data-t')) || 0;
-post('seek', { value: t });
-state.time = t;
-state.lyricIndex = Number(row.getAttribute('data-i'));
-renderProgress(t);
-renderLyric(false);
-updateActiveLyricRow();
-});
-qualityRow.addEventListener('click', function (ev) {
-var btn = ev.target.closest ? ev.target.closest('.chip') : null;
-if (!btn) return;
-var q = btn.getAttribute('data-q');
-state.preferredQuality = q;
-setQualityChips(q);
-post('quality', { value: q });
-});
-repeatRow.addEventListener('click', function (ev) {
-var btn = ev.target.closest ? ev.target.closest('.chip') : null;
-if (!btn) return;
-var mode = Number(btn.getAttribute('data-mode'));
-post('setRepeat', { value: mode });
-});
-function ratioFromEvent(ev) {
-var rect = bar.getBoundingClientRect();
-var clientX = ev.touches && ev.touches.length ? ev.touches[0].clientX : (ev.changedTouches && ev.changedTouches.length ? ev.changedTouches[0].clientX : ev.clientX);
-return clamp((clientX - rect.left) / Math.max(1, rect.width), 0, 1);
-}
-function startDrag(ev) {
-dragging = true;
-bar.classList.add('dragging');
-dragRatio = ratioFromEvent(ev);
-renderProgress(state.time);
-ev.stopPropagation();
-}
-function moveDrag(ev) {
-if (!dragging) return;
-dragRatio = ratioFromEvent(ev);
-renderProgress(state.time);
-ev.preventDefault();
-}
-function endDrag(ev) {
-if (!dragging) return;
-dragging = false;
-bar.classList.remove('dragging');
-var d = state.duration > 0 ? state.duration : 0;
-var target = d > 0 ? d * ratioFromEvent(ev) : 0;
-state.time = target;
-renderProgress(target);
-post('seek', { value: target });
-}
-bar.addEventListener('touchstart', startDrag, { passive: false });
-bar.addEventListener('touchmove', moveDrag, { passive: false });
-bar.addEventListener('touchend', endDrag);
-bar.addEventListener('touchcancel', function () { dragging = false; bar.classList.remove('dragging'); });
-bar.addEventListener('mousedown', function (ev) {
-startDrag(ev);
-var mm = function (e) { moveDrag(e); };
-var mu = function (e) {
-window.removeEventListener('mousemove', mm);
-window.removeEventListener('mouseup', mu);
-endDrag(e);
-};
-window.addEventListener('mousemove', mm);
-window.addEventListener('mouseup', mu);
-});
-var touchStart = null;
-var app = $('app');
-app.addEventListener('touchstart', function (ev) {
-if (ev.touches.length !== 1) { touchStart = null; return; }
-if (lyricsPanel.classList.contains('open')) { touchStart = null; return; }
-var target = ev.target;
-if (target && target.closest && target.closest('#bar, #sheet, button, #lyricsPanel, #scrim')) {
-touchStart = null;
-return;
-}
-touchStart = { x: ev.touches[0].clientX, y: ev.touches[0].clientY };
-}, { passive: true });
-app.addEventListener('touchend', function (ev) {
-if (!touchStart) return;
-var t = ev.changedTouches && ev.changedTouches[0];
-if (!t) { touchStart = null; return; }
-var dx = t.clientX - touchStart.x;
-var dy = t.clientY - touchStart.y;
-touchStart = null;
-if (Math.abs(dx) > 64 && Math.abs(dy) < Math.abs(dx) * 0.8) {
-if (dx < 0) post('next');
-else post('previous');
-}
-}, { passive: true });
-function resizeCanvas() {
-var dpr = Math.min(window.devicePixelRatio || 1, 3);
-canvas.width = Math.round(window.innerWidth * dpr);
-canvas.height = Math.round(window.innerHeight * dpr);
-canvas.style.width = window.innerWidth + 'px';
-canvas.style.height = window.innerHeight + 'px';
-ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-}
-window.addEventListener('resize', function () {
-resizeCanvas();
-applyLyricFont(lyricEl, lyricEl.textContent || '');
-applyLyricFont(lyricGhost, lyricGhost.textContent || '');
-});
-resizeCanvas();
-function drawViz(ts) {
-var w = window.innerWidth;
-var h = window.innerHeight;
-ctx.clearRect(0, 0, w, h);
-var dt = lastFrame ? Math.min(0.05, (ts - lastFrame) / 1000) : 0.016;
-lastFrame = ts;
-var speed = state.playing && !state.buffering ? 1 : 0.28;
-vizPhase += dt * speed;
-audioLevel += ((state.playing ? 1 : 0.45) - audioLevel) * Math.min(1, dt * 1.6);
-var rgb = accentRGB;
-var accent = 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',';
-var cx = w * 0.5;
-var cy = h * 0.40;
-var radius = Math.max(w, h) * 0.34;
-var rot = vizPhase * 0.10;
-var breathe = 1 + Math.sin(vizPhase * 1.25) * 0.025 * audioLevel;
-ctx.save();
-ctx.translate(cx, cy + Math.sin(vizPhase * 0.4) * 10);
-ctx.rotate(rot);
-ctx.scale(breathe, breathe);
-var pts = [];
-for (var i = 0; i < 3; i++) {
-var ang = -Math.PI / 2 + i * Math.PI * 2 / 3;
-pts.push([Math.cos(ang) * radius, Math.sin(ang) * radius]);
-}
-ctx.beginPath();
-ctx.moveTo(pts[0][0], pts[0][1]);
-ctx.lineTo(pts[1][0], pts[1][1]);
-ctx.lineTo(pts[2][0], pts[2][1]);
-ctx.closePath();
-ctx.strokeStyle = 'rgba(255,255,255,0.20)';
-ctx.lineWidth = 1.2;
-ctx.stroke();
-ctx.fillStyle = 'rgba(255,255,255,0.018)';
-ctx.fill();
-ctx.save();
-ctx.clip();
-ctx.strokeStyle = 'rgba(255,255,255,0.105)';
-ctx.lineWidth = 1;
-var spacing = Math.max(18, w * 0.055);
-for (var x = -radius * 2; x < radius * 2; x += spacing) {
-ctx.beginPath();
-ctx.moveTo(x, -radius * 1.6);
-ctx.lineTo(x + radius * 1.5, radius * 1.6);
-ctx.stroke();
-}
-var grad = ctx.createLinearGradient(-radius, -radius, radius, radius);
-grad.addColorStop(0, accent + '0.0)');
-grad.addColorStop(0.5, accent + (0.12 * audioLevel).toFixed(3) + ')');
-grad.addColorStop(1, accent + '0.0)');
-ctx.fillStyle = grad;
-ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
-ctx.restore();
-ctx.strokeStyle = 'rgba(255,255,255,0.13)';
-ctx.lineWidth = 1;
-ctx.beginPath();
-ctx.moveTo(-radius * 1.3, radius * 0.35);
-ctx.lineTo(radius * 1.15, -radius * 0.85);
-ctx.stroke();
-ctx.beginPath();
-ctx.moveTo(-radius * 0.8, -radius * 1.05);
-ctx.lineTo(radius * 1.35, radius * 0.55);
-ctx.stroke();
-ctx.restore();
-for (var d = 0; d < 5; d++) {
-var seed = d * 1.73;
-var px = cx + Math.sin(vizPhase * (0.11 + d * 0.03) + seed) * w * (0.28 + d * 0.035);
-var py = cy + Math.cos(vizPhase * (0.09 + d * 0.025) + seed * 1.4) * h * 0.20;
-var r = 2.2 + (d % 2) * 1.6 + Math.sin(vizPhase * 1.1 + d) * 0.8;
-ctx.beginPath();
-ctx.arc(px, py, Math.max(1, r), 0, Math.PI * 2);
-ctx.fillStyle = 'rgba(255,255,255,' + (0.22 + 0.12 * Math.sin(vizPhase + d)).toFixed(3) + ')';
-ctx.fill();
-}
-var glow = ctx.createRadialGradient(w * 0.5, h * 0.96, 10, w * 0.5, h * 0.96, w * 0.72);
-glow.addColorStop(0, accent + (0.17 * audioLevel).toFixed(3) + ')');
-glow.addColorStop(1, accent + '0)');
-ctx.fillStyle = glow;
-ctx.fillRect(0, h * 0.6, w, h * 0.5);
-requestAnimationFrame(drawViz);
-}
-requestAnimationFrame(drawViz);
+
+/* ============================== init ============================== */
+window.addEventListener('resize', function () { resizeBg(); resizeFX(); });
+resizeBg(); resizeFX();
+initGL();
+resizeBg();
+
+applyTrackMeta(); renderPlayIcons(); renderRepeat(); renderVolume(); renderControls(); renderLyrics(); renderQueue(); renderProgress();
+switchTab(state.currentTab);
+requestAnimationFrame(loop);
+
+// cover-color extraction from cover image (accent), fallback kept
+(function () {
+  var probe = new Image();
+  probe.onload = function () {
+    try {
+      var c = document.createElement('canvas'); c.width = 24; c.height = 24;
+      var g = c.getContext('2d'); g.drawImage(probe, 0, 0, 24, 24);
+      var d = g.getImageData(0, 0, 24, 24).data;
+      var r = 0, gg = 0, b = 0, n = 0;
+      for (var i = 0; i < d.length; i += 4) {
+        r += d[i]; gg += d[i+1]; b += d[i+2]; n++;
+      }
+      if (n) state.palette = [[Math.round(r/n), Math.round(gg/n), Math.round(b/n)], [160,140,255], [232,180,138]];
+    } catch (e) {}
+  };
+  if (state.cover) probe.src = state.cover;
+})();
 })();
 </script>
 </body>

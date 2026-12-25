@@ -45,6 +45,16 @@ refreshConnection()
 @Published var selectedSourceIDs: Set<String> = []
 @Published var shuffleEnabled: Bool = false
 @Published var repeatMode: Int = 0
+@Published var volume: Float = {
+    let saved = UserDefaults.standard.double(forKey: "misheng.volume")
+    guard saved > 0 else { return 1.0 }
+    return Float(max(0, min(1, saved)))
+}() {
+    didSet {
+        player?.volume = volume
+        UserDefaults.standard.set(Double(volume), forKey: "misheng.volume")
+    }
+}
 var isStandalone: Bool { runMode == .standalone }
 @Published var query: String = ""
 @Published var isSearching: Bool = false
@@ -72,6 +82,9 @@ var isStandalone: Bool { runMode == .standalone }
 @Published var toast: String?
 private let api = APIClient()
 private var player: AVPlayer?
+/// 舞台层挂载音频处理 tap 的回调；默认 nil，旧逻辑不受影响。
+/// 闭包在每个 AVPlayerItem 创建后、替换当前 item 之前被调用，由舞台层负责持有 tap 对象直到 item 释放。
+var installAudioTap: ((AVPlayerItem, @escaping () -> Void) -> Void)?
 private var timeObserver: Any?
 private var statusCancellable: AnyCancellable?
 private var timeControlCancellable: AnyCancellable?
@@ -735,9 +748,11 @@ self.toastMessage("播放失败：\(message)")
 private func stream(token: String, url: URL, startAt: Double, play shouldPlay: Bool) {
 wantsToPlay = shouldPlay
 let item = AVPlayerItem(url: url)
+installAudioTap?(item) { }
 if player == nil {
 player = AVPlayer()
 player?.automaticallyWaitsToMinimizeStalling = true
+player?.volume = volume
 attachTimeObserver()
 }
 statusCancellable = item.publisher(for: \.status)
