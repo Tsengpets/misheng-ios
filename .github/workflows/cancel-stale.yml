@@ -16,7 +16,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for id in 7 8 9; do
+          for id in 51814688924 51814578695; do
             gh api -X POST "repos/${{ github.repository }}/actions/runs/$id/cancel" || true
           done
           gh run list --workflow ios.yml --limit 10 || true
