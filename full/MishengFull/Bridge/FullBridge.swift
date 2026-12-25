@@ -397,7 +397,7 @@ final class FullBridge: NSObject, ObservableObject, WKScriptMessageHandler {
         let value = payload["value"] as? String ?? ""
         let domain = payload["domain"] as? String
         let url = payload["url"] as? String
-        let resolvedDomain: String?
+        var resolvedDomain: String? = nil
         if let domain, !domain.isEmpty {
             resolvedDomain = domain
         } else if let url, let host = URL(string: url)?.host {
