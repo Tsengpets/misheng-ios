@@ -1,0 +1,35 @@
+        return false
+    }
+
+    private static func dedupeTracks(_ tracks: [LocalPlaylistTrack]) -> [LocalPlaylistTrack] {
+        var seenKeys = Set<String>()
+        var seenQQ = Set<String>()
+        var seenComposite = Set<String>()
+        var result: [LocalPlaylistTrack] = []
+        for track in tracks {
+            let composite = compositeKey(title: track.title, artists: track.artists, durationMs: track.durationMs)
+            if !track.key.isEmpty, seenKeys.contains(track.key) { continue }
+            if !track.qqMid.isEmpty, seenQQ.contains(track.qqMid) { continue }
+            if seenComposite.contains(composite) { continue }
+            if !track.key.isEmpty { seenKeys.insert(track.key) }
+            if !track.qqMid.isEmpty { seenQQ.insert(track.qqMid) }
+            seenComposite.insert(composite)
+            result.append(track)
+        }
+        return result
+    }
+
+    private static func dailyDateSuffix(from name: String) -> String {
+        name.components(separatedBy: " ").last ?? ""
+    }
+
+    /// FNV-1a 64 位十六进制（本地稳定键，不使用 hashValue，跨进程一致）
+    private static func fnv1a64Hex(_ text: String) -> String {
+        var hash: UInt64 = 14695981039346656037
+        for byte in text.utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 1099511628211
+        }
+        return String(hash, radix: 16)
+    }
+}
