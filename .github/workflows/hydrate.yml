@@ -46,7 +46,9 @@ jobs:
                   print("MISMATCH", path, len(data), h, item["sha256"], flush=True)
                   ok = False
                   continue
-              os.makedirs(os.path.dirname(path), exist_ok=True)
+              parent = os.path.dirname(path)
+              if parent:
+                  os.makedirs(parent, exist_ok=True)
               with open(path, "wb") as out:
                   out.write(data)
               print("OK", path, len(data), "parts=%d" % len(parts), flush=True)
