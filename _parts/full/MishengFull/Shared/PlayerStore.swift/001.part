@@ -50,7 +50,7 @@ refreshConnection()
     guard saved > 0 else { return 1.0 }
     return Float(max(0, min(1, saved)))
 }() {
-didSet {
+    didSet {
         player?.volume = volume
         UserDefaults.standard.set(Double(volume), forKey: "misheng.volume")
     }
