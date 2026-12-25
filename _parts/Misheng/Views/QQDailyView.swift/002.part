@@ -1,0 +1,96 @@
+            Label("历史日推（\(daily.archives.count)）", systemImage: "music.note.list")
+                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .foregroundStyle(Theme.amber)
+
+            aggregateButton
+
+            if daily.archives.isEmpty {
+                Text("暂无历史日推记录，登录并同步今日日推后会按日期归档在这里。")
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.subtext)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                ForEach(daily.archives) { archive in
+                    archiveRow(archive)
+                }
+            }
+        }
+        .padding(16)
+        .glassCard(cornerRadius: 22)
+    }
+
+    private var aggregateButton: some View {
+        Button {
+            openAggregate()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "square.stack.3d.up")
+                Text("打开日推汇总")
+                    .font(.system(size: 13.5, weight: .bold, design: .rounded))
+            }
+            .foregroundStyle(Theme.text)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 11)
+            .background(Capsule().fill(Color.white.opacity(0.08)))
+        }
+        .buttonStyle(.plain)
+        .disabled(daily.archives.isEmpty)
+    }
+
+    private func archiveRow(_ archive: QQDailyArchive) -> some View {
+        Button {
+            openArchive(archive)
+        } label: {
+            HStack {
+                Image(systemName: "music.note")
+                    .foregroundStyle(Theme.subtext)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(archive.title)
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                    Text("\(archive.tracks.count) 首")
+                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                        .foregroundStyle(Theme.subtext)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Theme.subtext.opacity(0.6))
+            }
+            .padding(.vertical, 7)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - 跳转逻辑
+
+    private func localTracks(for archive: QQDailyArchive) -> [LocalPlaylistTrack] {
+        archive.tracks.enumerated().map { index, song in
+            LocalPlaylistTrack(
+                title: song.title,
+                artists: song.artists,
+                album: song.album,
+                durationMs: song.durationMs,
+                coverURL: song.coverURL,
+                provider: "folium.musicdl.qq",
+                localId: "qq",
+                qqMid: song.qqMid,
+                key: "daily:\(archive.date):\(song.qqMid.isEmpty ? "\(index)" : song.qqMid)"
+            )
+        }
+    }
+
+    private func openArchive(_ archive: QQDailyArchive) {
+        let tracks = localTracks(for: archive)
+        library.ensureDailyArchive(date: archive.date, tracks: tracks)
+        library.open(id: "daily-\(archive.date)", in: store)
+        dismiss()
+    }
+
+    private func openAggregate() {
+        guard let playlist = library.rebuildDailyAggregate() else { return }
+        library.open(id: playlist.id, in: store)
+        dismiss()
+    }
+}
