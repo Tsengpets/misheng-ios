@@ -386,7 +386,7 @@ final class FullBridge: NSObject, ObservableObject, WKScriptMessageHandler {
         let cookies = await cookieStore().httpCookieStore.allCookies()
         let rows = filterCookies(cookies, url: payload["url"] as? String, domain: payload["domain"] as? String)
         let name = payload["name"] as? String
-        let match = rows.first { $0["name"] as? String == name }
+        let match = rows.first { $0.name == name }.map(cookieRow)
         return ["cookie": match ?? NSNull()]
     }
 
@@ -424,8 +424,8 @@ final class FullBridge: NSObject, ObservableObject, WKScriptMessageHandler {
         for cookie in filterCookies(cookies, url: payload["url"] as? String, domain: payload["domain"] as? String) {
             if let name, cookie.name != name { continue }
             // WKWebsiteDataStore 无删除 API：写入过期 cookie 使其失效。
-            var expired = cookie.properties
-            expired[.expires] = Date(timeIntervalSince1970: 0)
+            var expired: [HTTPCookiePropertyKey: Any] = cookie.properties ?? [:]
+            expired[HTTPCookiePropertyKey.expires] = Date(timeIntervalSince1970: 0)
             if let expiredCookie = HTTPCookie(properties: expired) {
                 await store.setCookie(expiredCookie)
             }
@@ -443,8 +443,8 @@ final class FullBridge: NSObject, ObservableObject, WKScriptMessageHandler {
             let cookies = await store.allCookies()
             for cookie in filterCookies(cookies, url: url, domain: nil) {
                 if let name, cookie.name != name { continue }
-                var expired = cookie.properties
-                expired[.expires] = Date(timeIntervalSince1970: 0)
+                var expired: [HTTPCookiePropertyKey: Any] = cookie.properties ?? [:]
+                expired[HTTPCookiePropertyKey.expires] = Date(timeIntervalSince1970: 0)
                 if let expiredCookie = HTTPCookie(properties: expired) {
                     await store.setCookie(expiredCookie)
                     removed += 1

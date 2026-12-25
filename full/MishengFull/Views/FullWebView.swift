@@ -17,7 +17,6 @@ struct FullWebView: UIViewRepresentable {
         let configuration = WKWebViewConfiguration()
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
-        configuration.javaScriptCanOpenWindowsAutomatically = true
 
         let preferences = WKPreferences()
         preferences.javaScriptCanOpenWindowsAutomatically = true

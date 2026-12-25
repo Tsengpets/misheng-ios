@@ -118,9 +118,11 @@ final class FullAudioRemote {
             self?.dispatch("previous")
             return .success
         }
-        center.seekToCommand.addTarget { [weak self] event in
-            guard let seekEvent = event as? MPSeekCommandEvent else { return .success }
-            self?.dispatch("seek", position: seekEvent.time)
+        center.changePlaybackPositionCommand.addTarget { [weak self] event in
+            guard let positionEvent = event as? MPChangePlaybackPositionCommandEvent else {
+                return .commandFailed
+            }
+            self?.dispatch("seek", position: positionEvent.positionTime)
             return .success
         }
     }
