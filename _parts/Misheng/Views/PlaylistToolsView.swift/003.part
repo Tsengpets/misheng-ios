@@ -1,3 +1,0 @@
-         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.05)))
-    }
-}
