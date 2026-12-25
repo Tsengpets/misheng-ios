@@ -39,6 +39,8 @@ jobs:
               d = os.path.join(root, path)
               parts = sorted(os.listdir(d))
               data = b"".join(open(os.path.join(d, p), "rb").read() for p in parts)
+              if item.get("trim"):
+                  data = data[: -int(item["trim"])]
               h = hashlib.sha256(data).hexdigest()
               if h != item["sha256"]:
                   print("MISMATCH", path, len(data), h, item["sha256"], flush=True)
