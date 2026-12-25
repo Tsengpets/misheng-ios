@@ -1,13 +1,11 @@
 name: Build unsigned IPA
 
 on:
-  push:
-    branches: [ main ]
   workflow_dispatch:
 
 concurrency:
   group: ios-build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: write
