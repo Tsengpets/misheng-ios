@@ -1,0 +1,60 @@
+      out[i] = clamp(Number(arr[idx]) || 0, 0, 1);
+    }
+    state.spectrum = out;
+  },
+  setLowPower: function (on) {
+    state.lowPower = !!on;
+    document.body.classList.toggle('lowpower', state.lowPower);
+    particles = [];
+  },
+  toast: function (text) { if (text) toast(String(text)); },
+  aiTheme: function (payload) {
+    if (payload && Array.isArray(payload.palette) && payload.palette.length >= 3) {
+      state.palette = payload.palette.map(function (c) {
+        return Array.isArray(c) ? c : [c[0] || 160, c[1] || 140, c[2] || 255];
+      });
+    }
+    if (payload && payload.themeId) state.themeId = String(payload.themeId);
+    if (payload && payload.mode) state.themeMode = String(payload.mode);
+    renderControls();
+  },
+  debugState: function () {
+    return JSON.parse(JSON.stringify({
+      state: state, particles: particles.length, glOK: glOK,
+      currentTab: state.currentTab, sheetOpen: sheet.open,
+      reducedMotion: window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    }));
+  }
+};
+
+/* ============================== init ============================== */
+window.addEventListener('resize', function () { resizeBg(); resizeFX(); });
+resizeBg(); resizeFX();
+initGL();
+resizeBg();
+
+applyTrackMeta(); renderPlayIcons(); renderRepeat(); renderVolume(); renderControls(); renderLyrics(); renderQueue(); renderProgress();
+switchTab(state.currentTab);
+requestAnimationFrame(loop);
+
+// cover-color extraction from cover image (accent), fallback kept
+(function () {
+  var probe = new Image();
+  probe.onload = function () {
+    try {
+      var c = document.createElement('canvas'); c.width = 24; c.height = 24;
+      var g = c.getContext('2d'); g.drawImage(probe, 0, 0, 24, 24);
+      var d = g.getImageData(0, 0, 24, 24).data;
+      var r = 0, gg = 0, b = 0, n = 0;
+      for (var i = 0; i < d.length; i += 4) {
+        r += d[i]; gg += d[i+1]; b += d[i+2]; n++;
+      }
+      if (n) state.palette = [[Math.round(r/n), Math.round(gg/n), Math.round(b/n)], [160,140,255], [232,180,138]];
+    } catch (e) {}
+  };
+  if (state.cover) probe.src = state.cover;
+})();
+})();
+</script>
+</body>
+</html>
