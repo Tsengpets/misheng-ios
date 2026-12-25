@@ -1,0 +1,19 @@
+# 觅声云端歌单同步 Worker（S12）
+# 部署前：
+#   1. wrangler kv namespace create SYNC_KV      # 把返回的 id 填到下面 [[kv_namespaces]]
+#   2. wrangler secret put SYNC_TOKEN             # 不写在本文件
+#   3. wrangler deploy
+# 本文件不含真实 namespace id / token。
+
+name = "misheng-sync"
+main = "worker.js"
+compatibility_date = "2026-12-26"
+
+# KV 绑定：单 key `state:v1` 保存全量同步状态
+[[kv_namespaces]]
+binding = "SYNC_KV"
+id = "<REPLACE_WITH_KV_NAMESPACE_ID>"
+
+# 非敏感配置可放 vars；SYNC_TOKEN 必须走 secret，禁止写在这里
+[vars]
+service_name = "misheng-sync"
