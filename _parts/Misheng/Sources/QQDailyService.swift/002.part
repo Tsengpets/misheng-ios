@@ -1,4 +1,4 @@
-�单里没有可读取的曲目")
+                throw QQDailyError.message("今日私享歌单里没有可读取的曲目")
             }
             let date = Self.todayString()
             archives.removeAll { $0.date == date }
@@ -219,5 +219,3 @@
             let singers = (item["singer"] as? [[String: Any]] ?? [])
                 .map { Self.str($0["name"]) }
                 .filter { !$0.isEmpty }
-                .joined(separator: " / ")
-            let alb
