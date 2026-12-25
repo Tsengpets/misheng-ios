@@ -45,7 +45,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>觅声需要访问同一 Wi-Fi 下运行在电脑上的觅声音乐服务。</string>
+	<string>觅声在独立模式下只使用本机播放代理；切换到电脑后端模式时，需要访问同一 Wi-Fi 下运行在电脑上的觅声音乐服务。</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 </dict>
