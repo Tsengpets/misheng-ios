@@ -1,0 +1,78 @@
+            let tracks = item.tracks.compactMap { t -> LocalPlaylistTrack? in
+                let title = t.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !title.isEmpty else { return nil }
+                let provider = t.provider ?? ""
+                let localId = (t.providerData?.localId ?? provider.components(separatedBy: ".").last ?? "").lowercased()
+                let artists = (t.artists ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                return LocalPlaylistTrack(
+                    title: title,
+                    artists: artists.isEmpty ? "未知艺人" : artists,
+                    album: t.album ?? "",
+                    durationMs: t.durationMs,
+                    coverURL: t.coverUrl ?? "",
+                    provider: provider,
+                    localId: localId,
+                    qqMid: t.providerData?.songmid ?? "",
+                    key: t.key ?? ""
+                )
+            }
+            guard !tracks.isEmpty else { return nil }
+            let pid = (item.id?.isEmpty == false) ? item.id! : "imported-\(index)-\(name)"
+            let updated = item.updatedAt.map { Date(timeIntervalSince1970: $0 / 1000) } ?? now
+            return LocalPlaylist(
+                id: pid,
+                name: name.isEmpty ? "歌单 \(index + 1)" : name,
+                coverURL: item.coverUrl ?? "",
+                sourceURL: sourceURL,
+                updatedAt: updated,
+                tracks: tracks
+            )
+        }
+    }
+}
+
+enum LocalPlaylistStorage {
+    private static var fileURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
+        return base.appendingPathComponent("Misheng", isDirectory: true).appendingPathComponent("playlists.json")
+    }
+
+    static func load() -> [LocalPlaylist] {
+        guard let data = try? Data(contentsOf: fileURL) else { return [] }
+        return (try? JSONDecoder().decode([LocalPlaylist].self, from: data)) ?? []
+    }
+
+    static func save(_ playlists: [LocalPlaylist]) {
+        do {
+            let dir = fileURL.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let data = try JSONEncoder().encode(playlists)
+            try data.write(to: fileURL, options: .atomic)
+        } catch {
+            // 本地缓存写入失败不阻塞播放
+        }
+    }
+}
+
+extension Track {
+    init(localTrack: LocalPlaylistTrack, index: Int) {
+        token = "\(Self.playlistTokenPrefix)\(index)"
+        source = localTrack.sourceShort
+        sourceLabel = localTrack.sourceShort
+        songName = localTrack.title
+        singers = localTrack.artists
+        album = localTrack.album
+        ext = ""
+        fileSize = ""
+        duration = localTrack.durationText
+        coverURL = localTrack.coverURL
+        hasLyric = true
+        lossless = false
+        quality = ""
+        qualityLabel = ""
+        qqMid = localTrack.qqMid
+        providerId = localTrack.localId
+        durationMs = localTrack.durationMs
+    }
+}
