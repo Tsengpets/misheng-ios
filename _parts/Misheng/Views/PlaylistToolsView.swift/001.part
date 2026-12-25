@@ -1,0 +1,237 @@
+import SwiftUI
+
+struct PlaylistToolsView: View {
+    @EnvironmentObject var store: PlayerStore
+    @EnvironmentObject var library: PlaylistLibraryStore
+    @EnvironmentObject var downloads: DownloadStore
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var newName: String = ""
+    @State private var saveName: String = "我的歌单"
+    @State private var expandedID: String?
+    @State private var renameTarget: LocalPlaylist?
+    @State private var renameText: String = ""
+    @State private var deleteTarget: LocalPlaylist?
+    @State private var reportByID: [String: PlaylistHealthReport] = [:]
+    @State private var localMessage: String?
+
+    var body: some View {
+        ZStack {
+            Theme.background
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    headerRow
+                    createCard
+                    saveCurrentCard
+                    if !library.playlists.isEmpty {
+                        playlistsCard
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 30)
+            }
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Theme.bgMid)
+        .onAppear {
+            library.errorMessage = nil
+        }
+        .alert("重命名歌单", isPresented: renameAlertBinding) {
+            TextField("歌单名称", text: $renameText)
+            Button("取消", role: .cancel) {
+                renameTarget = nil
+            }
+            Button("保存") {
+                commitRename()
+            }
+        }
+        .confirmationDialog("删除歌单", isPresented: deleteDialogBinding, titleVisibility: .visible) {
+            Button("删除", role: .destructive) {
+                commitDelete()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("删除后不可恢复，歌单内曲目将不再出现在首页列表。")
+        }
+    }
+
+    // MARK: - 标题栏
+
+    private var headerRow: some View {
+        HStack {
+            Text("歌单管理")
+                .font(.system(size: 22, weight: .heavy, design: .rounded))
+                .foregroundStyle(Theme.text)
+            Spacer()
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Theme.text)
+                    .frame(width: 34, height: 34)
+                    .glassCard(cornerRadius: 17)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.top, 18)
+    }
+
+    // MARK: - 新建歌单
+
+    private var createCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("新建歌单", systemImage: "plus.circle")
+                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .foregroundStyle(Theme.amber)
+            TextField("", text: $newName, prompt: Text("输入歌单名称").foregroundStyle(Theme.subtext.opacity(0.6)))
+                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                .foregroundStyle(Theme.text)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(fieldBackground)
+                .overlay(fieldBorder)
+            Button {
+                createNewPlaylist()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "plus")
+                    Text("新建")
+                }
+                .font(.system(size: 14, weight: .bold, design: .rounded))
+                .foregroundStyle(Theme.ink)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 10)
+                .background(Capsule().fill(Theme.accent))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(16)
+        .glassCard(cornerRadius: 22)
+    }
+
+    // MARK: - 保存当前列表
+
+    private var saveCurrentCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("把当前列表保存为歌单", systemImage: "square.and.arrow.down.on.square")
+                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .foregroundStyle(Theme.amber)
+            if store.tracks.isEmpty {
+                Text("当前列表还没有曲目，先搜索并添加歌曲后再保存。")
+                    .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.subtext)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("当前列表共 \(store.tracks.count) 首，保存后可随时打开、重命名或整单下载。")
+                    .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.subtext)
+                    .fixedSize(horizontal: false, vertical: true)
+                TextField("", text: $saveName, prompt: Text("我的歌单").foregroundStyle(Theme.subtext.opacity(0.6)))
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Theme.text)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .background(fieldBackground)
+                    .overlay(fieldBorder)
+                Button {
+                    saveCurrentList()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "tray.and.arrow.down")
+                        Text("保存当前列表")
+                    }
+                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .foregroundStyle(Theme.ink)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+                    .background(Capsule().fill(Theme.accent))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(16)
+        .glassCard(cornerRadius: 22)
+    }
+
+    // MARK: - 歌单列表
+
+    private var playlistsCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("我的歌单（\(library.playlists.count)）", systemImage: "music.note.list")
+                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .foregroundStyle(Theme.amber)
+            if let err = library.errorMessage, !err.isEmpty {
+                errorBar(err)
+            } else if let msg = localMessage {
+                infoBar(msg)
+            }
+            ForEach(library.playlists) { playlist in
+                playlistRow(playlist)
+            }
+        }
+        .padding(16)
+        .glassCard(cornerRadius: 22)
+    }
+
+    private func playlistRow(_ playlist: LocalPlaylist) -> some View {
+        let active = library.activePlaylistID == playlist.id
+        let expanded = expandedID == playlist.id
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(LinearGradient(colors: [Theme.amber.opacity(0.35), Theme.coral.opacity(0.28)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                    Image(systemName: "music.note")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Theme.peach.opacity(0.9))
+                }
+                .frame(width: 48, height: 48)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(playlist.name)
+                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text("\(playlist.tracks.count) 首")
+                            .font(.system(size: 11.5, weight: .medium, design: .rounded))
+                            .foregroundStyle(Theme.subtext)
+                        if active {
+                            Pill(text: "当前", tint: Theme.amber)
+                        }
+                    }
+                }
+                Spacer()
+                Button {
+                    expandedID = expanded ? nil : playlist.id
+                } label: {
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Theme.subtext)
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(Color.white.opacity(0.06)))
+                }
+                .buttonStyle(.plain)
+            }
+            actionRow(for: playlist)
+            if let report = reportByID[playlist.id] {
+                reportView(report)
+            }
+            if expanded {
+                trackList(playlist)
+            }
+        }
+        .padding(12)
+        .glassCard(cornerRadius: 18)
+    }
+
+    private func actionRow(for playlist: LocalPlaylist) -> some View {
+        HStack(spacing: 8) {
+            actionButton(title: "打开", systemImage: "play.fill", tint: Theme.amber) {
+                library.open(id: playlist.id, in: store)
+                dismiss()
+            }
+        }
+    }
