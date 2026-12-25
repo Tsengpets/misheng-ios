@@ -1,0 +1,281 @@
+            throw QQDailyError.message("JSON 结构不支持")
+        } catch {
+            lastError = Self.message(for: error)
+            return false
+        }
+    }
+
+    private func upsertArchive(date: String, title: String, tracks: [QQDailySong]) {
+        let finalTitle = title.isEmpty ? "日推 \(date)" : title
+        archives.removeAll { $0.date == date }
+        archives.append(QQDailyArchive(date: date, title: finalTitle, tracks: tracks, updatedAt: Date()))
+        archives.sort { $0.date > $1.date }
+        Self.saveArchives(archives)
+    }
+
+    // MARK: - 轮询
+
+    private func startPolling() {
+        pollTask?.cancel()
+        pollTask = Task { [weak self] in
+            guard let self else { return }
+            var ticks = 0
+            while !Task.isCancelled {
+                ticks += 1
+                await self.pollOnce()
+                if Task.isCancelled { break }
+                // 二维码约 10 分钟有效期，兜底 300 次 × 2 秒
+                if ticks > 300 { break }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
+    }
+
+    private func pollOnce() async {
+        guard let qrsig = qrsig, !Task.isCancelled else { return }
+        let ptqrtoken = Self.hash33(qrsig)
+        let loginSig = cookie(named: "pt_login_sig") ?? ""
+        guard let url = Self.makeURL("https://ssl.ptlogin2.qq.com/ptqrlogin", [
+            ("u1", "https://graph.qq.com/oauth2.0/login_jump"),
+            ("ptqrtoken", "\(ptqrtoken)"),
+            ("ptredirect", "0"),
+            ("h", "1"), ("t", "1"), ("g", "1"),
+            ("from_ui", "1"),
+            ("ptlang", "2052"),
+            ("action", "0-0-\(Int(Date().timeIntervalSince1970 * 1000))"),
+            ("js_ver", "20102616"),
+            ("js_type", "1"),
+            ("login_sig", loginSig),
+            ("pt_uistyle", "40"),
+            ("aid", "716027609"),
+            ("daid", "383"),
+            ("pt_3rd_aid", "100497308"),
+            ("has_onekey", "1")
+        ]) else { return }
+        do {
+            let text = try await fetchText(url, headers: baseHeaders())
+            applyPollResult(text: text)
+        } catch {
+            // 单次网络抖动不打断轮询，仅记录错误
+            lastError = Self.message(for: error)
+        }
+    }
+
+    private func applyPollResult(text: String) {
+        let pattern = "ptuiCB\\(\\s*'([^']*)'\\s*,\\s*'[^']*'\\s*,\\s*'([^']*)'\\s*,\\s*'[^']*'\\s*,\\s*'([^']*)'\\s*,\\s*'([^']*)'\\s*\\)"
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return }
+        guard let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return }
+        func group(_ index: Int) -> String {
+            guard let r = Range(match.range(at: index), in: text) else { return "" }
+            return String(text[r]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let status = group(1)
+        let callbackURL = group(2)
+        let callbackNick = group(3)
+        let message = group(4)
+
+        switch status {
+        case "0", "66":
+            loginState = .waitingScan
+        case "1", "67":
+            loginState = .scanned
+        case "2", "68":
+            Task { await finishConfirmed(callbackURL: callbackURL, nickname: callbackNick) }
+        case "3", "69":
+            loginState = .expired
+            qrImageData = nil
+            qrsig = nil
+        default:
+            if message.contains("失效") || message.contains("过期") {
+                loginState = .expired
+                qrImageData = nil
+                qrsig = nil
+            } else if !message.isEmpty {
+                loginState = .failed(message)
+            }
+        }
+    }
+
+    private func finishConfirmed(callbackURL: String, nickname: String) async {
+        guard callbackURL.hasPrefix("http"), let url = URL(string: callbackURL) else {
+            loginState = .failed("登录回调地址缺失")
+            return
+        }
+        do {
+            _ = try await fetchText(url, headers: baseHeaders())
+            // 触发音乐侧会话 Cookie 落地（该步骤未在真机验证）
+            if let musicHome = URL(string: "https://y.qq.com/") {
+                _ = try? await fetchText(musicHome, headers: baseHeaders())
+            }
+            refreshLoginState()
+            guard isLoggedIn else {
+                loginState = .failed("登录成功但未检测到音乐登录 Cookie")
+                return
+            }
+            if !nickname.isEmpty {
+                self.nickname = nickname
+                UserDefaults.standard.set(nickname, forKey: Self.defaultsNickname)
+            }
+            if let uin = cookie(named: "uin") ?? cookie(named: "p_uin") {
+                UserDefaults.standard.set(uin, forKey: Self.defaultsUin)
+            }
+            hasManualCookie = false
+            UserDefaults.standard.set(false, forKey: Self.defaultsManualCookie)
+            loginState = .confirmed
+            qrImageData = nil
+            qrsig = nil
+            pollTask?.cancel()
+            pollTask = nil
+        } catch {
+            loginState = .failed(Self.message(for: error))
+            lastError = Self.message(for: error)
+        }
+    }
+
+    // MARK: - 今日私享抓取
+
+    private func fetchTodayRid() async throws -> String {
+        guard let url = URL(string: "https://c.y.qq.com/node/musicmac/v6/index.html") else {
+            throw QQDailyError.message("首页地址无效")
+        }
+        let text = try await fetchText(url, headers: baseHeaders(), timeout: 20)
+        guard let rid = Self.parseTodayRid(html: text) else {
+            throw QQDailyError.message("未找到「今日私享」歌单（可能未登录或页面结构已变化）")
+        }
+        return rid
+    }
+
+    private func fetchPlaylistSongs(disstid: String) async throws -> [QQDailySong] {
+        guard let url = Self.makeURL("https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg", [
+            ("type", "1"),
+            ("utf8", "1"),
+            ("disstid", disstid),
+            ("loginUin", "0"),
+            ("hostUin", "0"),
+            ("format", "json"),
+            ("inCharset", "utf-8"),
+            ("outCharset", "utf-8"),
+            ("notice", "0"),
+            ("platform", "yqq.json"),
+            ("needNewCode", "0")
+        ]) else {
+            throw QQDailyError.message("歌单地址无效")
+        }
+        let data = try await fetchData(url, headers: baseHeaders(), timeout: 20)
+        let obj = try Self.jsonObject(data)
+        let cdlist = obj["cdlist"] as? [[String: Any]] ?? []
+        guard let cd = cdlist.first else {
+            let code = Self.intValue(obj["code"])
+            throw QQDailyError.message(code == 10 ? "歌单不存在或未公开" : "QQ 歌单返回异常（code=\(code)）")
+        }
+        let list = cd["songlist"] as? [[String: Any]] ?? []
+        var songs: [QQDailySong] = []
+        for item in list {
+            let mid = Self.str(item["songmid"]).isEmpty ? Self.str(item["mid"]) : Self.str(item["songmid"])
+            let name = Self.clean(Self.str(item["songname"]).isEmpty ? Self.str(item["name"]) : Self.str(item["songname"]))
+            guard !mid.isEmpty, !name.isEmpty else { continue }
+            let singers = (item["singer"] as? [[String: Any]] ?? [])
+                .map { Self.str($0["name"]) }
+                .filter { !$0.isEmpty }
+                .joined(separator: " / ")
+            let albumObj = item["album"] as? [String: Any] ?? [:]
+            let album = Self.clean(Self.str(item["albumname"]).isEmpty ? Self.str(albumObj["name"]) : Self.str(item["albumname"]))
+            let albumMid = Self.str(item["albummid"]).isEmpty ? Self.str(albumObj["mid"]) : Self.str(item["albummid"])
+            let intervalSec = Self.intValue(item["interval"])
+            let cover = albumMid.isEmpty ? "" : "https://y.gtimg.cn/music/photo_new/T002R500x500M000\(albumMid).jpg"
+            songs.append(QQDailySong(
+                title: name,
+                artists: singers.isEmpty ? "未知艺人" : singers,
+                album: album,
+                durationMs: intervalSec * 1000,
+                coverURL: cover,
+                qqMid: mid
+            ))
+        }
+        return songs
+    }
+
+    // MARK: - Cookie 工具
+
+    private func cookie(named name: String) -> String? {
+        for c in HTTPCookieStorage.shared.cookies ?? [] where c.domain.contains("qq.com") {
+            if c.name == name { return c.value }
+        }
+        return nil
+    }
+
+    private func setCookie(name: String, value: String, domain: String = ".qq.com", path: String = "/") {
+        let props: [HTTPCookiePropertyKey: Any] = [
+            .name: name,
+            .value: value,
+            .domain: domain,
+            .path: path,
+            .version: 0
+        ]
+        if let cookie = HTTPCookie(properties: props) {
+            HTTPCookieStorage.shared.setCookie(cookie)
+        }
+    }
+
+    private func clearQQCookies() {
+        let store = HTTPCookieStorage.shared
+        for c in store.cookies ?? [] where c.domain.contains("qq.com") {
+            store.deleteCookie(c)
+        }
+    }
+
+    private func refreshLoginState() {
+        isLoggedIn = Self.loginCookieNames.contains { cookie(named: $0) != nil }
+        if !isLoggedIn { nickname = "" }
+    }
+
+    // MARK: - 网络基础
+
+    private func baseHeaders() -> [String: String] {
+        [
+            "User-Agent": Self.ua,
+            "Referer": "https://y.qq.com/",
+            "Accept": "application/json, text/html, */*"
+        ]
+    }
+
+    private func fetchData(url: URL, headers: [String: String], timeout: TimeInterval = 15) async throws -> Data {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = timeout
+        for (key, value) in headers {
+            request.setValue(value, forHTTPHeaderField: key)
+        }
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw QQDailyError.message("网络没有响应")
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw QQDailyError.message("服务器返回 HTTP \(http.statusCode)")
+        }
+        return data
+    }
+
+    private func fetchText(_ url: URL, headers: [String: String], timeout: TimeInterval = 15) async throws -> String {
+        let data = try await fetchData(url: url, headers: headers, timeout: timeout)
+        guard let text = String(data: data, encoding: .utf8) else {
+            throw QQDailyError.message("返回内容编码异常")
+        }
+        return text
+    }
+
+    // MARK: - 持久化
+
+    private static var archiveFileURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
+        return base.appendingPathComponent("Misheng/QQDaily/archives.json", isDirectory: false)
+    }
+
+    private static func loadArchives() -> [QQDailyArchive] {
+        guard let data = try? Data(contentsOf: archiveFileURL) else { return [] }
+        return (try? JSONDecoder().decode([QQDailyArchive].self, from: data)) ?? []
+    }
+
+    private static func saveArchives(_ list: [QQDailyArchive]) {
+        do {
+            let dir = archiveFileURL.deletingLastPathComponent()
