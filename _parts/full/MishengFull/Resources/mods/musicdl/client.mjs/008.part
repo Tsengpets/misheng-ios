@@ -1,0 +1,225 @@
+    return parts.map((name) => ({ id: name, name }));
+}
+
+function cacheDto(dto) {
+    if (!dto || !dto.id) return dto;
+    const copy = { ...dto, source: dto.source || (dto.raw && dto.raw.Source) || 'migu' };
+    const key = `${copy.source}|${copy.id}`;
+    dtoRegistry.set(key, copy);
+    if (copy.source !== 'local') songCache.set(key, copy);
+    else {
+        const localId = copy.localId || String(copy.id).replace(/^local:/, '');
+        copy.localId = localId;
+        dtoRegistry.set(`local|local:${localId}`, copy);
+    }
+    return copy;
+}
+
+function toFoliumSong(dto, quality) {
+    if (!dto) return null;
+    const source = dto.source || (dto.raw && dto.raw.Source) || 'migu';
+    const isLocal = source === 'local';
+    const raw = dto.raw ? { ...dto.raw } : {
+        ID: isLocal ? `local:${dto.localId}` : dto.id,
+        Name: dto.title,
+        Artist: dto.artist,
+        Album: dto.album,
+        Duration: dto.duration || 0,
+        Cover: dto.cover || '',
+        Source: source,
+    };
+    const data = { raw, source };
+    if (quality) data.quality = quality;
+    if (isLocal) data.localId = dto.localId || String(dto.id).replace(/^local:/, '');
+    const id = isLocal ? `local:${dto.localId || String(dto.id).replace(/^local:/, '')}` : dto.id;
+    return {
+        id,
+        title: dto.title || '未知歌曲',
+        artists: splitArtists(dto.artist),
+        album: dto.album ? { id: dto.albumId || dto.album, name: dto.album, coverUrl: dto.cover || undefined } : undefined,
+        durationMs: dto.duration ? Number(dto.duration) * 1000 : undefined,
+        coverUrl: dto.cover || undefined,
+        data,
+    };
+}
+
+function localItemToDto(item) {
+    const localId = item.id;
+    const raw = {
+        ...(item.raw || {}),
+        ID: `local:${localId}`,
+        Name: item.title,
+        Artist: item.artist,
+        Album: item.album || '',
+        Duration: item.duration || 0,
+        Cover: item.cover || '',
+        Source: 'local',
+    };
+    return cacheDto({
+        id: `local:${localId}`,
+        localId,
+        title: item.title,
+        artist: item.artist,
+        album: item.album || '',
+        duration: item.duration || 0,
+        cover: item.cover || '',
+        source: 'local',
+        ext: item.ext || '',
+        raw,
+    });
+}
+
+function localDtoById(id) {
+    const localId = String(id || '').replace(/^local:/, '');
+    const item = localLibraryCache.get(localId);
+    return item ? localItemToDto(item) : null;
+}
+
+// ---------------------------------------------------------------------------
+// Folium 2 sources
+// ---------------------------------------------------------------------------
+
+function makeSourceDef(localId) {
+    const meta = SOURCE_META[localId];
+    const isLocal = localId === 'local';
+    const capabilities = {};
+
+    if (!isLocal) {
+        capabilities['search@1'] = {
+            access: 'anonymous',
+            searchSongs: async (query, limit, offset) => {
+                const data = await api(`/api/search?source=${encodeURIComponent(localId)}&q=${encodeURIComponent(query)}&limit=50`, { timeoutMs: 30000 });
+                const dtos = (data.songs || []).map(cacheDto);
+                const slice = dtos.slice(offset, offset + limit);
+                return {
+                    items: slice.map((dto) => toFoliumSong(dto, qualityFor(localId))).filter(Boolean),
+                    total: dtos.length,
+                    hasMore: offset + limit < dtos.length,
+                };
+            },
+        };
+    }
+
+    const getSong = async (id) => {
+        if (isLocal) {
+            const dto = localDtoById(id);
+            return dto ? toFoliumSong(dto, 'lossless') : null;
+        }
+        const key = `${localId}|${id}`;
+        const dto = songCache.get(key) || dtoRegistry.get(key);
+        if (!dto) return null;
+        return toFoliumSong(dto, pendingQuality.get(key) || qualityFor(localId));
+    };
+
+    capabilities['songs@1'] = {
+        getSong,
+        getSongs: async (ids) => Promise.all(ids.map((id) => getSong(id))),
+        songsPerRequest: 40,
+    };
+
+    capabilities['playback.audio@1'] = {
+        get audioQualityLevels() { return foliaQualityLevels(localId); },
+        getAudioSource: async (song, hostQuality) => {
+            if (!song) throw new Error('缺少歌曲信息');
+            const data = song.data || {};
+            const raw = data.raw || {};
+            if (isLocal || data.localId) {
+                const localIdValue = data.localId || String(song.id || '').replace(/^local:/, '');
+                const res = await api('/api/audio', {
+                    method: 'POST',
+                    body: { source: 'local', id: `local:${localIdValue}`, quality: 'lossless', raw },
+                    timeoutMs: 20000,
+                });
+                if (!res || !res.url) throw new Error('没有找到已下载的歌曲文件');
+                return { url: res.url, quality: 'lossless', expiresAt: Date.now() + 3 * 60 * 60 * 1000 };
+            }
+            const source = data.source || raw.Source || localId;
+            let wanted = data.quality || hostQuality || qualityFor(source);
+            if (!qualitiesOf(source).some((item) => item.value === wanted)) wanted = qualityFor(source);
+            const res = await api('/api/audio', {
+                method: 'POST',
+                body: { source, id: song.id, quality: wanted, raw },
+                timeoutMs: 30000,
+            });
+            if (!res || !res.url) throw new Error('没有获取到音频地址');
+            const allowed = ['standard', 'high', 'ultra', 'lossless', 'hires'];
+            const resultQuality = allowed.includes(res.quality) ? res.quality : 'high';
+            return { url: res.url, quality: resultQuality, expiresAt: Date.now() + 3 * 60 * 60 * 1000 };
+        },
+    };
+
+    capabilities['lyrics@1'] = {
+        getLyrics: async (song) => {
+            if (!song) return null;
+            try {
+                const data = song.data || {};
+                let body;
+                if (isLocal || data.localId) body = { localId: data.localId || String(song.id || '').replace(/^local:/, '') };
+                else body = { source: data.source || (data.raw && data.raw.Source) || localId, raw: data.raw || {} };
+                const res = await api('/api/lyric', { method: 'POST', body, timeoutMs: 16000 });
+                const text = String((res && res.lyric) || '').trim();
+                if (!text) return null;
+                return { main: { format: 'lrc', text } };
+            } catch {
+                return null;
+            }
+        },
+    };
+
+    return {
+        id: localId,
+        displayName: { 'zh-CN': `${meta.name} · musicdl`, en: `${meta.name} (musicdl)` },
+        shortName: { 'zh-CN': meta.short, en: meta.short },
+        mark: { letter: meta.mark, color: meta.color },
+        getAvailability: () => ({ configured: true }),
+        capabilities,
+    };
+}
+
+const sourceHandles = [];
+
+function registerSources() {
+    for (const id of ALL_SOURCES) {
+        try {
+            sourceHandles.push(foliumRef.sources.register(makeSourceDef(id)));
+        } catch (error) {
+            try { foliumRef.log.error(`musicdl source ${id} failed`, error); } catch {}
+        }
+    }
+}
+
+function refreshProviderMap() {
+    try {
+        const list = foliumRef.omni && foliumRef.omni.listProviders ? foliumRef.omni.listProviders() : [];
+        const map = {};
+        for (const item of list || []) {
+            if (!item || item.origin !== 'mod') continue;
+            const id = String(item.providerId || '');
+            if (!id.includes('musicdl')) continue;
+            const tail = id.split('.').pop();
+            if (tail) map[tail] = item.providerId;
+        }
+        providerMap.value = map;
+    } catch {
+        providerMap.value = {};
+    }
+}
+
+function providerIdOf(localSource) {
+    if (!providerMap.value) refreshProviderMap();
+    return (providerMap.value && providerMap.value[localSource]) || `folium.musicdl.${localSource}`;
+}
+// ---------------------------------------------------------------------------
+// Storage, local service and polling
+// ---------------------------------------------------------------------------
+
+let settingsLoaded = false;
+let saveTimer = null;
+let pollTimer = null;
+let activePollSession = 0;
+
+async function loadSettings() {
+    if (settingsLoaded) return;
+    try {
+        const saved = await foliumRef.storage.get('settings');
+        if (saved && typeof saved === 'object') {
