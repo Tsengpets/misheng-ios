@@ -80,7 +80,7 @@ struct SourceInfo: Decodable, Identifiable, Hashable, Sendable {
 let id: String
 let label: String
 let short: String
-letisDefault: Bool
+let isDefault: Bool
 enum CodingKeys: String, CodingKey {
 case id, label, short
 case isDefault = "default"
