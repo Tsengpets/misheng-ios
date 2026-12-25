@@ -1,0 +1,101 @@
+name: Build MishengFull unsigned IPA
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "full/**"
+      - ".github/workflows/ios-full.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ios-full-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    defaults:
+      run:
+        working-directory: full
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Fetch Folia Web frontend assets
+        run: |
+          set -euo pipefail
+          mkdir -p MishengFull/Resources/public
+          curl -fL --retry 3 -o /tmp/folia-public.zip "https://aka.doubaocdn.com/s/2q1N2HRSPX"
+          unzip -q -o /tmp/folia-public.zip -d MishengFull/Resources/public
+          test -f MishengFull/Resources/public/index.html
+          find MishengFull/Resources/public -type f | wc -l
+
+      - name: Generate app icon
+        run: |
+          set -euo pipefail
+          mkdir -p MishengFull/Resources/Assets.xcassets/AppIcon.appiconset
+          swift make_icon.swift MishengFull/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+          sips -g pixelWidth -g pixelHeight MishengFull/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build
+        id: build
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project MishengFull.xcodeproj \
+            -scheme MishengFull \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build 2>&1 | tee build.log
+
+      - name: Package unsigned IPA
+        if: success()
+        run: |
+          set -euo pipefail
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -n 1)
+          echo "APP=$APP"
+          rm -rf Payload MishengFull.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry MishengFull.ipa Payload
+          ls -lh MishengFull.ipa
+          unzip -l MishengFull.ipa | head -n 20
+
+      - name: Publish CI artifacts
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          gh release view ci-latest-full >/dev/null 2>&1 || \
+            gh release create ci-latest-full --target "$GITHUB_SHA" --title "MishengFull CI 最新构建" --prerelease --notes "觅声完整版自动构建：未签名 IPA 与构建日志（workflow run $GITHUB_RUN_NUMBER）"
+          if [ -f build.log ]; then cp build.log build-log.txt; else echo "no build log" > build-log.txt; fi
+          echo "run=$GITHUB_RUN_NUMBER sha=$GITHUB_SHA result=${{ job.status }}" >> build-log.txt
+          gh release upload ci-latest-full build-log.txt --clobber
+          if [ -f MishengFull.ipa ]; then gh release upload ci-latest-full MishengFull.ipa --clobber; else gh release delete-asset ci-latest-full MishengFull.ipa -y || true; fi
+          echo "release: https://github.com/${{ github.repository }}/releases/tag/ci-latest-full"
