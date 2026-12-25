@@ -1,0 +1,136 @@
+                    <div class="md-path-text"><div class="md-path-label">下载文件保存在</div><div class="md-path-value" data-ref="pathValue">正在读取…</div></div>
+                    <button class="md-row-btn" type="button" data-act="copy-path" aria-label="复制下载路径">${icon('copy', 16)}</button>
+                </div>
+            </section>
+            <section class="md-view" data-ref="viewPlaylist" hidden>
+                <div class="md-view-head">
+                    <div><p class="md-eyebrow">PLAYLIST &amp; CACHE</p><h2>歌单与缓存</h2></div>
+                </div>
+                <div class="md-import-card">
+                    <div class="md-import-top"><div class="md-import-icon">${icon('link', 18)}</div><div class="md-import-title">解析歌单</div></div>
+                    <p class="md-import-desc">粘贴歌单链接或整段分享文案，自动识别 网易云 / QQ / 酷我 / 咪咕 / 酷狗 / 千千；解析后可选择音质整单缓存到本机。</p>
+                    <textarea data-ref="playlistInput" rows="3" placeholder="https://music.163.com/playlist?id=…" spellcheck="false" inputmode="url" aria-label="歌单链接或分享文案"></textarea>
+                    <div class="md-import-foot">
+                        <span class="md-import-hint">整段分享文案也可以，会自动提取链接</span>
+                        <button class="md-primary-btn" type="button" data-act="parse-playlist" data-ref="parseBtn">${icon('sparkles', 16)}<span>解析歌单</span></button>
+                    </div>
+                </div>
+                <div data-cache-host="global" class="md-cache-banner"></div>
+                <div data-ref="playlistResult"></div>
+            </section>
+        </div>
+        <div class="md-sheet-layer" data-ref="sheetLayer" hidden></div>
+        <div class="md-toast-layer" data-ref="toastLayer"></div>
+    `;
+
+    panel.root = root;
+    panel.styleEl = styleEl;
+    const refs = {};
+    root.querySelectorAll('[data-ref]').forEach((el) => { refs[el.dataset.ref] = el; });
+    panel.refs = refs;
+
+    if (refs.playlistInput && panel.playlistInput) refs.playlistInput.value = panel.playlistInput;
+    if (refs.searchInput) refs.searchInput.value = panel.draftQuery || '';
+
+    bindEvents(root, refs);
+    try {
+        container.append(styleEl, root);
+    } catch {
+        container.innerHTML = '';
+        container.append(styleEl, root);
+    }
+
+    updateHeaderStatus();
+    renderSourceChips();
+    renderQualityPill();
+    updateSearchClear();
+    renderSearchBody();
+    renderDownloadsBody();
+    renderPathCard();
+    renderPlaylistResult();
+    renderSheet();
+    setView(panel.view, false);
+    refreshProviderMap();
+
+    (async () => {
+        try { await loadSettings(); } catch { /* ignore */ }
+        if (!panel.mounted || panel.mountId !== myMountId) return;
+        ensureQualitySelections();
+        if (refs.searchInput) refs.searchInput.value = panel.draftQuery || '';
+        updateSearchClear();
+        updateHeaderStatus();
+        renderSourceChips();
+        renderQualityPill();
+        renderSheet();
+        const ok = await ensureServer();
+        if (!panel.mounted || panel.mountId !== myMountId) return;
+        if (ok) {
+            await Promise.allSettled([refreshDownloads(), loadLibrary()]);
+            if (!panel.mounted || panel.mountId !== myMountId) return;
+            renderDownloadsBody();
+            renderPathCard();
+        }
+        if (panel.mounted && panel.mountId === myMountId) schedulePoll();
+    })();
+
+    return cleanupPanel;
+}
+
+function cleanupPanel() {
+    panel.mounted = false;
+    panel.playlistLoading = false;
+    panel.playlistImporting = false;
+    panel.playlistImported = false;
+    stopPoll();
+    if (panel.confirmTimer) { clearTimeout(panel.confirmTimer); panel.confirmTimer = null; }
+    panel.confirmDeleteId = '';
+    panel.deleteBusyId = '';
+    panel.sheet = null;
+    panel.downloadsSig = '';
+    try { if (panel.root) panel.root.remove(); } catch { /* ignore */ }
+    try { if (panel.styleEl) panel.styleEl.remove(); } catch { /* ignore */ }
+    panel.root = null;
+    panel.styleEl = null;
+    panel.refs = {};
+}
+
+// ---------------------------------------------------------------------------
+// Mod entry
+// ---------------------------------------------------------------------------
+
+export default function activate(folium) {
+    foliumRef = folium;
+    refreshProviderMap();
+    registerSources();
+    refreshProviderMap();
+
+    const tabHandle = folium.registries.homeTabs.register({
+        id: 'musicdl',
+        order: 220,
+        label: { 'zh-CN': 'musicdl', en: 'musicdl' },
+        mount(container) {
+            return mountPanel(container);
+        },
+    });
+
+    let commandHandle = null;
+    try {
+        commandHandle = folium.registries.commands.register({
+            id: 'open',
+            label: { 'zh-CN': '打开 musicdl', en: 'Open musicdl' },
+            icon: 'music',
+            run: () => { folium.ui.openHomeTab('musicdl'); },
+        });
+    } catch { /* command is optional */ }
+
+    return () => {
+        try { if (commandHandle) commandHandle.unregister(); } catch { /* ignore */ }
+        try { if (tabHandle) tabHandle.unregister(); } catch { /* ignore */ }
+        cleanupPanel();
+        stopPoll();
+        if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+        for (const handle of sourceHandles.splice(0)) {
+            try { handle.unregister(); } catch { /* ignore */ }
+        }
+    };
+}
