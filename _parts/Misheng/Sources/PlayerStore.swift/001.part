@@ -1,0 +1,289 @@
+import Foundation
+import AVFoundation
+import MediaPlayer
+import Combine
+import UIKit
+enum ConnectionState: Equatable {
+case unknown
+case checking
+case online(String)
+case offline(String)
+}
+enum RunMode: String {
+case standalone
+case remote
+}
+@MainActor
+final class PlayerStore: ObservableObject {
+static let serverKey = "misheng.server.url"
+static let modeKey = "misheng.run.mode"
+static let qualityKey = "misheng.quality"
+static let selectedSourcesKey = "misheng.sources.selected.v1"
+static let defaultServer = "http://192.168.1.8:5000"
+@Published var runMode: RunMode = .standalone {
+didSet {
+guard initialized, oldValue != runMode else { return }
+UserDefaults.standard.set(runMode.rawValue, forKey: Self.modeKey)
+resetForServerChange()
+refreshConnection()
+}
+}
+@Published var preferredQuality: String = "high" {
+didSet { UserDefaults.standard.set(preferredQuality, forKey: Self.qualityKey) }
+}
+@Published var baseURLString: String {
+didSet {
+UserDefaults.standard.set(baseURLString, forKey: Self.serverKey)
+guard initialized, oldValue != baseURLString else { return }
+resetForServerChange()
+refreshConnection()
+}
+}
+@Published var connection: ConnectionState = .unknown
+@Published var backendVersion: String = ""
+@Published var sources: [SourceInfo] = []
+@Published var selectedSourceIDs: Set<String> = []
+@Published var shuffleEnabled: Bool = false
+@Published var repeatMode: Int = 0
+@Published var volume: Float = {
+    let saved = UserDefaults.standard.double(forKey: "misheng.volume")
+    guard saved > 0 else { return 1.0 }
+    return Float(max(0, min(1, saved)))
+}() {
+    didSet {
+        player?.volume = volume
+        UserDefaults.standard.set(Double(volume), forKey: "misheng.volume")
+    }
+}
+var isStandalone: Bool { runMode == .standalone }
+@Published var query: String = ""
+@Published var isSearching: Bool = false
+@Published var tracks: [Track] = []
+@Published var searchGroups: [SearchGroup] = []
+@Published var activeSourceIDs: Set<String> = []
+@Published var searchStatus: String = ""
+@Published var searchError: String?
+@Published var hasSearched: Bool = false
+@Published var isImportingPlaylist: Bool = false
+@Published var playlistImportError: String?
+@Published var resolvingTrackToken: String?
+@Published var currentTrack: Track?
+@Published var currentToken: String?
+@Published var currentQualityLabel: String = ""
+@Published var isPlaying: Bool = false
+@Published var isBuffering: Bool = false
+@Published var currentTime: Double = 0
+@Published var duration: Double = 0
+@Published var playbackError: String?
+@Published var showNowPlaying: Bool = false
+@Published var lyrics: [LyricLine] = []
+@Published var lyricsLoading: Bool = false
+@Published var currentLyricIndex: Int = -1
+@Published var toast: String?
+private let api = APIClient()
+private var player: AVPlayer?
+/// 舞台层挂载音频处理 tap 的回调；默认 nil，旧逻辑不受影响。
+/// 闭包在每个 AVPlayerItem 创建后、替换当前 item 之前被调用，由舞台层负责持有 tap 对象直到 item 释放。
+var installAudioTap: ((AVPlayerItem, @escaping () -> Void) -> Void)?
+private var timeObserver: Any?
+private var statusCancellable: AnyCancellable?
+private var timeControlCancellable: AnyCancellable?
+private var endObserver: NSObjectProtocol?
+private var interruptionObserver: NSObjectProtocol?
+private var searchTask: Task<Void, Never>?
+private var resolveTask: Task<Void, Never>?
+private var toastTask: Task<Void, Never>?
+private var connectionTask: Task<Void, Never>?
+private var lyricTask: Task<Void, Never>?
+private var artworkTask: Task<Void, Never>?
+private var nowPlayingArtwork: UIImage?
+var artworkImage: UIImage? { nowPlayingArtwork }
+private var lastNowPlayingPush = Date.distantPast
+private var lastBootID: String = ""
+private var wantsToPlay: Bool = false
+private var recoveryTask: Task<Void, Never>?
+private var recoveryInFlight: Bool = false
+private var recoveryAttempts: Int = 0
+private var recoveryGeneration: Int = 0
+private var localStreamTask: Task<Void, Never>?
+private var isOfflineFilePlayback: Bool = false
+private var initialized: Bool = false
+var baseURL: URL? { Self.normalize(baseURLString) }
+static func normalize(_ raw: String) -> URL? {
+var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+if s.isEmpty { return nil }
+if !s.lowercased().hasPrefix("http://") && !s.lowercased().hasPrefix("https://") {
+s = "http://" + s
+}
+while s.hasSuffix("/") { s.removeLast() }
+guard let url = URL(string: s), let host = url.host, !host.isEmpty else { return nil }
+return url
+}
+init() {
+let saved = UserDefaults.standard.string(forKey: Self.serverKey) ?? Self.defaultServer
+baseURLString = saved
+let savedMode = UserDefaults.standard.string(forKey: Self.modeKey) ?? RunMode.standalone.rawValue
+runMode = RunMode(rawValue: savedMode) ?? .standalone
+let savedQuality = UserDefaults.standard.string(forKey: Self.qualityKey) ?? "high"
+preferredQuality = savedQuality.isEmpty ? "high" : savedQuality
+configureAudioSession()
+setupRemoteCommands()
+setupInterruptionObserver()
+initialized = true
+refreshConnection()
+}
+func refreshConnection() {
+connectionTask?.cancel()
+if isStandalone {
+connection = .checking
+connectionTask = Task { [weak self] in
+guard let self else { return }
+do {
+_ = try await LocalBackend.shared.start()
+if Task.isCancelled { return }
+self.lastBootID = "standalone"
+self.backendVersion = "1.2.0-standalone"
+self.connection = .online("standalone")
+await self.loadSources()
+} catch {
+if Task.isCancelled { return }
+self.connection = .offline("内置音源启动失败：\(LocalBackend.message(for: error))")
+}
+}
+return
+}
+guard let base = baseURL else {
+connection = .offline("地址格式不正确")
+return
+}
+connection = .checking
+connectionTask = Task { [weak self] in
+guard let self else { return }
+do {
+let status = try await self.api.status(base: base)
+if Task.isCancelled { return }
+var bootChanged = false
+if let bid = status.bootId, !bid.isEmpty {
+if !self.lastBootID.isEmpty && self.lastBootID != bid && self.currentTrack != nil {
+bootChanged = true
+}
+self.lastBootID = bid
+}
+self.backendVersion = status.serverVersion ?? ""
+self.connection = .online(status.bootId ?? "")
+await self.loadSources()
+if bootChanged && !Task.isCancelled {
+self.recoverCurrentTrack(reason: "电脑后端已重启，正在自动重新搜索续播…")
+}
+} catch {
+if Task.isCancelled { return }
+self.connection = .offline(Self.describe(error))
+}
+}
+}
+private func loadSources() async {
+if isStandalone {
+let list = LocalBackend.sources
+sources = list
+applyLoadedSources(list)
+return
+}
+guard let base = baseURL else { return }
+do {
+let list = try await api.sources(base: base)
+if Task.isCancelled { return }
+sources = list
+applyLoadedSources(list)
+} catch {
+}
+}
+private func applyLoadedSources(_ list: [SourceInfo]) {
+let valid = Set(list.map { $0.id })
+var chosen = selectedSourceIDs.intersection(valid)
+if chosen.isEmpty {
+let saved = Set(UserDefaults.standard.stringArray(forKey: Self.selectedSourcesKey) ?? [])
+chosen = saved.intersection(valid)
+}
+if chosen.isEmpty {
+let defaults = list.filter { $0.isDefault }.map { $0.id }
+chosen = Set(defaults.isEmpty ? list.map { $0.id } : defaults)
+}
+selectedSourceIDs = chosen
+persistSelectedSources()
+}
+private func persistSelectedSources() {
+UserDefaults.standard.set(Array(selectedSourceIDs), forKey: Self.selectedSourcesKey)
+}
+func applyServer(_ raw: String) {
+let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+baseURLString = trimmed.isEmpty ? Self.defaultServer : trimmed
+}
+private func resetForServerChange() {
+searchTask?.cancel()
+searchTask = nil
+resolveTask?.cancel()
+resolveTask = nil
+resolvingTrackToken = nil
+isImportingPlaylist = false
+playlistImportError = nil
+recoveryTask?.cancel()
+recoveryTask = nil
+localStreamTask?.cancel()
+localStreamTask = nil
+recoveryInFlight = false
+recoveryAttempts = 0
+recoveryGeneration += 1
+wantsToPlay = false
+lastBootID = ""
+backendVersion = ""
+isSearching = false
+activeSourceIDs = []
+tracks = []
+searchGroups = []
+hasSearched = false
+searchStatus = ""
+searchError = nil
+sources = []
+selectedSourceIDs = []
+player?.pause()
+player?.replaceCurrentItem(with: nil)
+currentTrack = nil
+currentToken = nil
+currentQualityLabel = ""
+isPlaying = false
+isBuffering = false
+currentTime = 0
+duration = 0
+lyrics = []
+currentLyricIndex = -1
+playbackError = nil
+nowPlayingArtwork = nil
+MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+}
+func toggleSource(_ id: String) {
+if selectedSourceIDs.contains(id) {
+if selectedSourceIDs.count > 1 {
+selectedSourceIDs.remove(id)
+} else {
+toastMessage("至少保留一个音源")
+}
+} else {
+selectedSourceIDs.insert(id)
+}
+persistSelectedSources()
+}
+func isSourceEnabled(_ id: String) -> Bool {
+selectedSourceIDs.contains(id)
+}
+func setSourceEnabled(_ id: String, _ enabled: Bool) {
+if enabled {
+selectedSourceIDs.insert(id)
+} else if selectedSourceIDs.contains(id) {
+if selectedSourceIDs.count > 1 {
+selectedSourceIDs.remove(id)
+} else {
+toastMessage("至少保留一个音源")
+}
+}
+persistSelectedSources()
+}
