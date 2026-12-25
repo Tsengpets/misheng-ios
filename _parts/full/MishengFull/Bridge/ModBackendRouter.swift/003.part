@@ -1,0 +1,208 @@
+        case "lossless", "hires", "ultra": return quality.lowercased()
+        default: return "high"
+        }
+    }
+
+    // MARK: - 歌词
+
+    private func handleLyric(body: Data) async throws -> (Int, [String: String], Data) {
+        let req = Self.decode(body)
+        let raw = Self.dict(req["raw"])
+        let localID = Self.string(req["localId"]).replacingOccurrences(of: "^local:", with: "", options: .regularExpression)
+
+        if !localID.isEmpty {
+            if let text = await Self.libraryLyric(localID: localID), !text.isEmpty {
+                return Self.json(200, ["lyric": text])
+            }
+            return Self.json(200, ["lyric": ""])
+        }
+
+        let source = Self.string(req["source"]).lowercased()
+        let token = Self.string(raw["ID"]).isEmpty ? Self.string(req["id"]) : Self.string(raw["ID"])
+        guard !token.isEmpty else {
+            throw ModBackendError.message("缺少歌曲信息")
+        }
+        try await ensureBackendStarted()
+        let text = await LocalBackend.shared.lyric(token: token)
+        _ = source
+        return Self.json(200, ["lyric": text.trimmingCharacters(in: .whitespacesAndNewlines)])
+    }
+
+    // MARK: - 封面代理（二进制回包）
+
+    private func handleCover(query: [String: String]) async -> (Int, [String: String], Data) {
+        let rawURL = (query["url"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard rawURL.hasPrefix("http://") || rawURL.hasPrefix("https://") else {
+            return Self.json(404, ["error": "not_found"])
+        }
+        guard let url = URL(string: rawURL) else {
+            return Self.json(404, ["error": "not_found"])
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        request.setValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36",
+                         forHTTPHeaderField: "User-Agent")
+        do {
+            let (data, response) = try await coverSession.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode), !data.isEmpty else {
+                return Self.json(404, ["error": "not_found"])
+            }
+            var mime = http.value(forHTTPHeaderField: "Content-Type") ?? "image/jpeg"
+            if !mime.hasPrefix("image/") { mime = "image/jpeg" }
+            return (200, ["Content-Type": mime, "Cache-Control": "public, max-age=86400"], data)
+        } catch {
+            return Self.json(404, ["error": "not_found"])
+        }
+    }
+
+    // MARK: - 下载：创建 / 列表 / 动作
+
+    private func handleDownloadCreate(body: Data) async throws -> (Int, [String: String], Data) {
+        let req = Self.decode(body)
+        let source = Self.string(req["source"]).lowercased()
+        let id = Self.string(req["id"])
+        let quality = Self.string(req["quality"])
+        let qualityLabel = Self.string(req["qualityLabel"])
+        let raw = Self.dict(req["raw"])
+        let rawID = Self.string(raw["ID"])
+        let songID = id.isEmpty ? rawID : id
+
+        guard !source.isEmpty, source != "local" else {
+            throw ModBackendError.message("不支持的下载音源")
+        }
+        guard !songID.isEmpty, !Self.string(raw["Name"]).isEmpty else {
+            throw ModBackendError.message("缺少歌曲信息，无法下载")
+        }
+
+        let record = ModDownloadRecord(
+            source: source,
+            songId: songID,
+            title: Self.string(raw["Name"]),
+            artist: Self.string(raw["Artist"]),
+            album: Self.string(raw["Album"]),
+            cover: Self.string(raw["Cover"]),
+            quality: quality,
+            qualityLabel: qualityLabel,
+            raw: raw
+        )
+
+        let key = Self.stableKey(record: record)
+        let existing: Bool = await MainActor.run {
+            let track = Self.buildTrack(record: record, token: songID)
+            if DownloadStore.shared.isDownloaded(track) { return true }
+            DownloadStore.shared.download(track: track, quality: quality)
+            return false
+        }
+
+        lock.lock()
+        downloadRecords[key] = record
+        lock.unlock()
+
+        let dto = Self.taskDTO(record: record, id: key, status: existing ? "done" : "queued",
+                               progress: existing ? 1 : 0, error: nil)
+        return Self.json(200, ["task": dto, "existing": existing])
+    }
+
+    private func handleDownloads() async -> (Int, [String: String], Data) {
+        let snapshot = await MainActor.run { () -> (items: [DownloadItem], states: [String: DownloadState]) in
+            (DownloadStore.shared.items, DownloadStore.shared.states)
+        }
+
+        var tasks: [[String: Any]] = []
+        var active = 0
+
+        // 已完成入库的条目（来自 DownloadStore.items）。
+        for item in snapshot.items {
+            tasks.append(Self.libraryDTO(item: item, status: "done"))
+        }
+
+        // 队列中 / 进行中 / 失败的记录（自管记录 + DownloadStore 状态机）。
+        lock.lock()
+        let records = downloadRecords
+        lock.unlock()
+
+        for (key, record) in records {
+            let state = snapshot.states[key]
+            let status: String
+            let progress: Double
+            let error: String?
+            switch state {
+            case .queued:
+                status = "queued"; progress = 0; error = nil
+            case .downloading(let p):
+                status = "downloading"; progress = p; error = nil
+            case .paused:
+                status = "canceled"; progress = 0; error = nil
+            case .completed:
+                status = "done"; progress = 1; error = nil
+            case .failed(let message):
+                status = "error"; progress = 0; error = message
+            case nil:
+                status = "queued"; progress = 0; error = nil
+            }
+            if status == "queued" || status == "downloading" { active += 1 }
+            tasks.append(Self.taskDTO(record: record, id: key, status: status,
+                                      progress: progress, error: error))
+        }
+
+        return Self.json(200, ["tasks": tasks, "active": active])
+    }
+
+    private func handleCancelBatch(body: Data) async throws -> (Int, [String: String], Data) {
+        let req = Self.decode(body)
+        let ids: [String] = (req["ids"] as? [String]) ?? []
+        await MainActor.run {
+            for id in ids { DownloadStore.shared.pause(id: id) }
+        }
+        lock.lock()
+        for id in ids { downloadRecords.removeValue(forKey: id) }
+        lock.unlock()
+        return Self.json(200, ["ok": true, "count": ids.count])
+    }
+
+    private func handleClearCanceled() async -> (Int, [String: String], Data) {
+        lock.lock()
+        let keys = downloadRecords.keys
+        lock.unlock()
+        await MainActor.run {
+            for id in keys { DownloadStore.shared.pause(id: id) }
+        }
+        lock.lock()
+        downloadRecords.removeAll()
+        lock.unlock()
+        return Self.json(200, ["ok": true])
+    }
+
+    private func handleDownloadAction(id: String, action: String,
+                                      method: String, body: Data) async throws -> (Int, [String: String], Data) {
+        let key = Self.recordKey(for: id)
+        switch action {
+        case "cancel":
+            await MainActor.run { DownloadStore.shared.pause(id: id) }
+            lock.lock(); downloadRecords[key] = nil; lock.unlock()
+            return Self.json(200, ["ok": true, "id": id])
+        case "retry":
+            lock.lock()
+            let record = downloadRecords[key]
+            lock.unlock()
+            let quality = record?.quality ?? "high"
+            await MainActor.run {
+                guard let record else { return }
+                let track = Self.buildTrack(record: record, token: record.songId)
+                DownloadStore.shared.retry(track: track, quality: quality)
+            }
+            return Self.json(200, ["ok": true, "id": id])
+        default:
+            break
+        }
+
+        // DELETE /api/downloads/<id>
+        if method == "DELETE" {
+            await MainActor.run { DownloadStore.shared.delete(id: id) }
+            lock.lock(); downloadRecords[key] = nil; lock.unlock()
+            return Self.json(200, ["ok": true, "id": id])
+        }
+        throw ModBackendError.message("未知操作")
+    }
+
