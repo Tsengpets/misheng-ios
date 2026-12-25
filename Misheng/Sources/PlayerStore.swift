@@ -39,6 +39,9 @@ final class PlayerStore: ObservableObject {
     @Published var searchStatus: String = ""
     @Published var searchError: String?
     @Published var hasSearched: Bool = false
+    @Published var isImportingPlaylist: Bool = false
+    @Published var playlistImportError: String?
+    @Published var resolvingTrackToken: String?
 
     // MARK: - Playback
     @Published var currentTrack: Track?
@@ -67,6 +70,7 @@ final class PlayerStore: ObservableObject {
     private var endObserver: NSObjectProtocol?
     private var interruptionObserver: NSObjectProtocol?
     private var searchTask: Task<Void, Never>?
+    private var resolveTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
     private var connectionTask: Task<Void, Never>?
     private var lyricTask: Task<Void, Never>?
@@ -161,6 +165,11 @@ final class PlayerStore: ObservableObject {
     private func resetForServerChange() {
         searchTask?.cancel()
         searchTask = nil
+        resolveTask?.cancel()
+        resolveTask = nil
+        resolvingTrackToken = nil
+        isImportingPlaylist = false
+        playlistImportError = nil
         recoveryTask?.cancel()
         recoveryTask = nil
         recoveryInFlight = false
@@ -263,6 +272,122 @@ final class PlayerStore: ObservableObject {
         searchStatus = tracks.isEmpty ? "" : "共 \(tracks.count) 首"
     }
 
+    private func currentSourceIDs() -> [String] {
+        var srcs = sources.map { $0.id }.filter { selectedSourceIDs.contains($0) }
+        if srcs.isEmpty {
+            let defaults = sources.filter { $0.isDefault }.map { $0.id }
+            srcs = defaults.isEmpty ? Array(selectedSourceIDs) : defaults
+        }
+        if srcs.isEmpty { srcs = ["MiguMusicClient"] }
+        return srcs
+    }
+
+    // MARK: - Playlist import
+
+    @MainActor
+    func importPlaylist(url raw: String) async -> Bool {
+        let link = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let base = baseURL else {
+            playlistImportError = "服务器地址无效"
+            return false
+        }
+        guard !link.isEmpty else {
+            playlistImportError = "请先粘贴歌单链接"
+            return false
+        }
+        guard !isImportingPlaylist else { return false }
+        isImportingPlaylist = true
+        playlistImportError = nil
+        defer { isImportingPlaylist = false }
+        do {
+            let result = try await api.parsePlaylist(base: base, url: link)
+            if Task.isCancelled { return false }
+            guard !result.tracks.isEmpty else {
+                playlistImportError = "歌单中没有可读取的曲目"
+                return false
+            }
+            searchTask?.cancel()
+            searchTask = nil
+            resolveTask?.cancel()
+            resolveTask = nil
+            resolvingTrackToken = nil
+            searchError = nil
+            isSearching = false
+            activeSourceIDs = []
+            let imported = result.tracks.enumerated().map { index, item in
+                Track(playlistItem: item, index: index)
+            }
+            tracks = imported
+            hasSearched = true
+            let title = (result.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let display = title.isEmpty ? "歌单" : "「\(title)」"
+            searchStatus = "\(display)共 \(imported.count) 首 · 点歌曲自动匹配音源播放"
+            toastMessage("已导入歌单\(display)")
+            return true
+        } catch {
+            if Task.isCancelled { return false }
+            playlistImportError = Self.describe(error)
+            return false
+        }
+    }
+
+    private func resolveAndPlay(_ placeholder: Track) {
+        guard let base = baseURL else {
+            toastMessage("服务器地址无效")
+            return
+        }
+        guard resolveTask == nil else {
+            toastMessage("正在匹配上一首，请稍候")
+            return
+        }
+        resolvingTrackToken = placeholder.token
+        searchError = nil
+        searchStatus = "正在匹配《\(placeholder.songName)》…"
+        let keyword = "\(placeholder.songName) \(placeholder.singers)"
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let srcs = currentSourceIDs()
+        resolveTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                self.resolveTask = nil
+                self.resolvingTrackToken = nil
+            }
+            var fallback: Track?
+            var matched: Track?
+            do {
+                let stream = self.api.search(base: base, keyword: keyword, sources: srcs)
+                for try await event in stream {
+                    if Task.isCancelled { return }
+                    if case .result(let candidate) = event {
+                        if fallback == nil { fallback = candidate }
+                        if Self.matches(candidate, target: placeholder) {
+                            matched = candidate
+                            break
+                        }
+                    }
+                }
+            } catch {
+                if Task.isCancelled { return }
+                if fallback == nil {
+                    self.searchStatus = self.tracks.isEmpty ? "" : "共 \(self.tracks.count) 首"
+                    self.toastMessage("匹配《\(placeholder.songName)》失败：\(Self.describe(error))")
+                    return
+                }
+            }
+            if Task.isCancelled { return }
+            guard let chosen = matched ?? fallback else {
+                self.searchStatus = "共 \(self.tracks.count) 首"
+                self.toastMessage("没有找到《\(placeholder.songName)》的可播放音源")
+                return
+            }
+            if let idx = self.tracks.firstIndex(where: { $0.token == placeholder.token }) {
+                self.tracks[idx] = chosen
+            }
+            self.searchStatus = "共 \(self.tracks.count) 首"
+            self.play(chosen)
+        }
+    }
+
     private func handle(_ event: SearchEvent) {
         switch event {
         case .result(let track):
@@ -282,8 +407,20 @@ final class PlayerStore: ObservableObject {
     // MARK: - Playback
 
     func select(_ track: Track) {
+        if track.isPlaylistPlaceholder {
+            resolveAndPlay(track)
+            return
+        }
         if currentTrack?.token == track.token {
             togglePlayPause()
+        } else {
+            play(track)
+        }
+    }
+
+    private func playOrResolve(_ track: Track) {
+        if track.isPlaylistPlaceholder {
+            resolveAndPlay(track)
         } else {
             play(track)
         }
@@ -407,7 +544,7 @@ final class PlayerStore: ObservableObject {
 
     func togglePlayPause() {
         guard let player, player.currentItem != nil else {
-            if let first = tracks.first { play(first) }
+            if let first = tracks.first { playOrResolve(first) }
             return
         }
         if player.timeControlStatus == .paused {
@@ -430,7 +567,7 @@ final class PlayerStore: ObservableObject {
             wantsToPlay = true
             player.play()
         } else if let first = tracks.first {
-            play(first)
+            playOrResolve(first)
         }
     }
 
@@ -438,7 +575,7 @@ final class PlayerStore: ObservableObject {
         guard let current = currentTrack else { return }
         guard let idx = tracks.firstIndex(where: { $0.token == current.token }) else { return }
         if idx + 1 < tracks.count {
-            play(tracks[idx + 1])
+            playOrResolve(tracks[idx + 1])
         } else {
             toastMessage("已经是最后一首")
         }
@@ -455,7 +592,7 @@ final class PlayerStore: ObservableObject {
             seek(to: 0)
             return
         }
-        play(tracks[idx - 1])
+        playOrResolve(tracks[idx - 1])
     }
 
     func seek(to time: Double) {
@@ -472,7 +609,7 @@ final class PlayerStore: ObservableObject {
         if let current = currentTrack,
            let idx = tracks.firstIndex(where: { $0.token == current.token }),
            idx + 1 < tracks.count {
-            play(tracks[idx + 1])
+            playOrResolve(tracks[idx + 1])
         } else {
             isPlaying = false
             wantsToPlay = false

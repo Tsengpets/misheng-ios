@@ -50,9 +50,16 @@ struct TrackRow: View {
                         .font(.system(size: 10.5, weight: .medium, design: .rounded))
                         .foregroundStyle(Theme.subtext.opacity(0.65))
                 }
-                Image(systemName: isCurrent ? "pause.circle.fill" : "play.circle.fill")
-                    .font(.system(size: 24))
-                    .foregroundStyle(isCurrent ? Theme.coral : Theme.amber.opacity(0.9))
+                if store.resolvingTrackToken == track.token {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(Theme.amber)
+                        .frame(width: 24, height: 24)
+                } else {
+                    Image(systemName: isCurrent ? "pause.circle.fill" : "play.circle.fill")
+                        .font(.system(size: 24))
+                        .foregroundStyle(isCurrent ? Theme.coral : Theme.amber.opacity(0.9))
+                }
             }
         }
         .padding(10)
@@ -65,7 +72,11 @@ struct TrackRow: View {
     }
 
     private var coverURL: URL? {
-        guard !track.coverURL.isEmpty, let base = store.baseURL else { return nil }
+        guard !track.coverURL.isEmpty else { return nil }
+        if track.isPlaylistPlaceholder {
+            return URL(string: track.coverURL)
+        }
+        guard let base = store.baseURL else { return nil }
         return base.appendingPathComponent("api/cover/\(track.token)")
     }
 }

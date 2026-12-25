@@ -3,6 +3,7 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject var store: PlayerStore
     @State private var showSettings = false
+    @State private var showPlaylistImport = false
     @FocusState private var searchFocused: Bool
 
     var body: some View {
@@ -28,6 +29,10 @@ struct RootView: View {
         .animation(.easeInOut(duration: 0.22), value: store.toast)
         .sheet(isPresented: $showSettings) {
             SettingsView()
+                .environmentObject(store)
+        }
+        .sheet(isPresented: $showPlaylistImport) {
+            PlaylistImportView()
                 .environmentObject(store)
         }
         .sheet(isPresented: $store.showNowPlaying) {
@@ -57,6 +62,16 @@ struct RootView: View {
             }
             Spacer()
             connectionPill
+            Button {
+                showPlaylistImport = true
+            } label: {
+                Image(systemName: "music.note.list")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.text.opacity(0.9))
+                    .frame(width: 38, height: 38)
+                    .glassCard(cornerRadius: 19)
+            }
+            .buttonStyle(.plain)
             Button {
                 showSettings = true
             } label: {

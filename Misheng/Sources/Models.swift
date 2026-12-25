@@ -98,3 +98,79 @@ struct QualityResult: Decodable {
         case qualityLabel = "quality_label"
     }
 }
+
+struct PlaylistTrack: Decodable, Identifiable {
+    let title: String
+    let artists: [String]
+    let album: String
+    let durationMs: Int
+    let coverURL: String
+
+    var id: String { "\(title)|\(artists.joined(separator: "/"))|\(album)|\(durationMs)" }
+
+    enum CodingKeys: String, CodingKey {
+        case title, artists, album
+        case durationMs = "duration_ms"
+        case coverURL = "cover_url"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = (try? c.decode(String.self, forKey: .title)) ?? ""
+        if let list = try? c.decode([String].self, forKey: .artists) {
+            artists = list
+        } else if let text = try? c.decode(String.self, forKey: .artists) {
+            artists = text.components(separatedBy: CharacterSet(charactersIn: "/、,&，;；"))
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        } else {
+            artists = []
+        }
+        album = (try? c.decode(String.self, forKey: .album)) ?? ""
+        durationMs = (try? c.decode(Int.self, forKey: .durationMs)) ?? 0
+        coverURL = (try? c.decode(String.self, forKey: .coverURL)) ?? ""
+    }
+
+    var durationText: String {
+        guard durationMs > 0 else { return "" }
+        let total = durationMs / 1000
+        return String(format: "%d:%02d", total / 60, total % 60)
+    }
+}
+
+struct PlaylistParseResult: Decodable {
+    let source: String?
+    let name: String?
+    let coverURL: String?
+    let description: String?
+    let trackCount: Int?
+    let tracks: [PlaylistTrack]
+
+    enum CodingKeys: String, CodingKey {
+        case source, name, description, tracks
+        case coverURL = "cover_url"
+        case trackCount = "track_count"
+    }
+}
+
+extension Track {
+    static let playlistTokenPrefix = "__playlist__"
+    var isPlaylistPlaceholder: Bool { token.hasPrefix(Self.playlistTokenPrefix) }
+
+    init(playlistItem: PlaylistTrack, index: Int) {
+        token = "\(Self.playlistTokenPrefix)\(index)"
+        source = "歌单"
+        sourceLabel = "歌单"
+        songName = playlistItem.title
+        singers = playlistItem.artists.isEmpty ? "未知艺人" : playlistItem.artists.joined(separator: " / ")
+        album = playlistItem.album
+        ext = ""
+        fileSize = ""
+        duration = playlistItem.durationText
+        coverURL = playlistItem.coverURL
+        hasLyric = false
+        lossless = false
+        quality = ""
+        qualityLabel = ""
+    }
+}

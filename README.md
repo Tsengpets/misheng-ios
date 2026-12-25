@@ -5,7 +5,7 @@
 - 应用名：觅声
 - Bundle ID：`top.izuna.misheng`
 - 最低系统：iOS 17.0（iPhone）
-- 版本：1.0.2 (3)
+- 版本：1.1.0 (4)
 - 产物：**未签名 IPA**（`Misheng.ipa`），供 BariStore / LiveContainer 等自签工具签名安装
 
 ## 后端要求
@@ -15,9 +15,10 @@
 - iPhone 与电脑连接同一 Wi-Fi；App 设置页默认服务器地址为 `http://192.168.1.8:5000`，可改成电脑当前的局域网 IP 或本机域名 / Tunnel 的 HTTPS 地址。
 - 电脑关机、休眠或手机离开同一 Wi-Fi 后无法播放。
 
-## 功能范围（v1.0.2）
+## 功能范围（v1.1.0）
 
 - 搜索：调用 `/api/search_job` 创建任务并每 350ms 轮询增量结果，兼容会缓冲 SSE 的 Wi-Fi 代理/路由器，同时保留每音源实时进度
+- 歌单导入：首页右上角歌单按钮粘贴公开歌单链接（网易云 / QQ / 酷我 / 咪咕），调用 `/api/playlist` 解析；点歌单内任意歌曲时自动按歌名 + 歌手匹配音源并播放，上下首与自动下一首同样按需解析
 - 音源开关：咪咕 / 网易云 / 酷我 / QQ（`/api/sources`）
 - 播放：AVPlayer 直连 `/api/stream/<token>`，支持拖动进度、自动下一首、缓冲状态
 - 后台播放：`UIBackgroundModes=audio`，锁屏 / 控制中心媒体控制（播放、暂停、上一首、下一首、进度）
@@ -27,7 +28,7 @@
 - 设置：服务器地址保存与连接检测、使用说明
 - 后端热更新自愈：启动 / 回到前台时比对 `/api/status` 的 `boot_id` 与 `server_version`；电脑端重启或更新后端、旧 token 失效时自动按歌名与歌手重新搜索，并从当前进度续播（最多重试 2 次）
 
-未包含（依赖 Folia 桌面模组数据或登录态，不在本原生客户端范围）：下载管理、第三方歌单导入、QQ 日推 / 扫码登录、本地曲库融合。
+未包含（依赖 Folia 桌面模组数据或登录态，不在本原生客户端范围）：下载管理、QQ 日推 / 扫码登录、本地曲库融合。
 
 ## 构建
 
@@ -69,9 +70,9 @@ Misheng/
   Assets.xcassets/            # AppIcon 由 CI 生成，AccentColor #FFB46B
   Sources/
     App.swift                 # @main
-    Models.swift              # Track / SourceInfo / QualityResult
-    APIClient.swift           # REST + 搜索任务轮询解析
-    PlayerStore.swift         # 搜索、播放、歌词、Now Playing、音质
+    Models.swift              # Track / SourceInfo / QualityResult / Playlist
+    APIClient.swift           # REST + 搜索任务轮询 + 歌单解析
+    PlayerStore.swift         # 搜索、播放、歌词、Now Playing、歌单导入
     Lyrics.swift              # LRC 解析
     Theme.swift               # Folia 暖色玻璃拟态样式
   Views/
@@ -80,6 +81,7 @@ Misheng/
     MiniPlayerView.swift
     NowPlayingView.swift      # 封面、进度、控制、音质、歌词
     SettingsView.swift        # 服务器地址与说明
+    PlaylistImportView.swift  # 歌单链接导入弹窗
 scripts/make_icon.swift
 project.yml                   # XcodeGen 工程定义
 .github/workflows/ios.yml     # macOS 构建与发布
