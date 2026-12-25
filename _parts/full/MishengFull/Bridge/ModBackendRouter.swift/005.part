@@ -1,0 +1,98 @@
+    // MARK: - 路由 / 解析工具
+
+    private static func normalizePath(_ path: String) -> String {
+        var p = path
+        if let q = p.firstIndex(of: "?") { p = String(p[..<q]) }
+        p = p.trimmingCharacters(in: .whitespaces)
+        if !p.hasPrefix("/") { p = "/" + p }
+        while p.hasSuffix("/") && p.count > 1 { p.removeLast() }
+        return p
+    }
+
+    private static func pathHasPrefix(_ path: String, prefix: String) -> Bool {
+        path == prefix || path.hasPrefix(prefix)
+    }
+
+    private static func tailID(path: String, prefix: String) -> String? {
+        guard path.hasPrefix(prefix) else { return nil }
+        let tail = String(path.dropFirst(prefix.count))
+        return tail.isEmpty ? nil : tail
+    }
+
+    private static func downloadAction(path: String) -> (id: String, action: String)? {
+        guard path.hasPrefix("/api/downloads/") else { return nil }
+        let tail = String(path.dropFirst("/api/downloads/".count))
+        let parts = tail.split(separator: "/").map(String.init)
+        guard let id = parts.first, !id.isEmpty else { return nil }
+        let action = parts.count > 1 ? parts[1] : ""
+        guard ["cancel", "retry", ""].contains(action) else { return nil }
+        return (id, action)
+    }
+
+    private static func recordKey(for id: String) -> String { id }
+
+    private static func normalizeLimit(_ text: String?) -> Int {
+        let n = Int(text ?? "100") ?? 100
+        return min(200, max(1, n))
+    }
+
+    private static func decode(_ data: Data) -> [String: Any] {
+        guard !data.isEmpty,
+              let obj = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed),
+              let dict = obj as? [String: Any] else { return [:] }
+        return dict
+    }
+
+    private static func dict(_ value: Any?) -> [String: Any] {
+        value as? [String: Any] ?? [:]
+    }
+
+    private static func string(_ value: Any?) -> String {
+        guard let value else { return "" }
+        if let text = value as? String { return text }
+        if let number = value as? NSNumber { return number.stringValue }
+        return String(describing: value)
+    }
+
+    private static func intValue(_ value: Any?) -> Int {
+        if let number = value as? NSNumber { return number.intValue }
+        if let text = value as? String, let number = Int(text) { return number }
+        return 0
+    }
+
+    private static func coverProxyURL(_ rawURL: String, source: String) -> String {
+        let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        let enc = { ($0 as String).addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? $0 }
+        return "/api/cover?url=\(enc(trimmed))&source=\(enc(source))"
+    }
+
+    private static func json(_ status: Int, _ body: Any) -> (Int, [String: String], Data) {
+        let headers: [String: String] = ["Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"]
+        let data: Data
+        if let encoded = try? JSONSerialization.data(withJSONObject: body, options: []) {
+            data = encoded
+        } else {
+            data = Data("{\"error\":\"serialization failed\"}".utf8)
+        }
+        return (status, headers, data)
+    }
+
+    private static func errorMessage(_ error: Error) -> String {
+        if let backend = error as? LocalBackendError { return backend.errorDescription ?? "服务错误" }
+        if let backend = error as? ModBackendError { return backend.errorDescription ?? "服务错误" }
+        if let localized = error as? LocalizedError, let text = localized.errorDescription { return text }
+        return error.localizedDescription
+    }
+}
+
+// MARK: - 错误类型
+
+enum ModBackendError: LocalizedError {
+    case message(String)
+    var errorDescription: String? {
+        switch self {
+        case .message(let text): return text
+        }
+    }
+}
