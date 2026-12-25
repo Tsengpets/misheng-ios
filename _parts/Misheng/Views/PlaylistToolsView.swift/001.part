@@ -232,6 +232,3 @@ struct PlaylistToolsView: View {
             actionButton(title: "打开", systemImage: "play.fill", tint: Theme.amber) {
                 library.open(id: playlist.id, in: store)
                 dismiss()
-            }
-        }
-    }
