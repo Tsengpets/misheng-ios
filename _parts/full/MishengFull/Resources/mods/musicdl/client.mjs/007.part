@@ -1,0 +1,212 @@
+        sub = `${job.qualityLabel || '高品质'} · 已缓存 ${stats.done}/${stats.total} 首`;
+        pctText = `${stats.percent}%`;
+        iconName = 'x';
+        footText = '已完成的部分会保留 · 可继续缓存剩余曲目';
+        action = `<button class="md-cache-cancel" type="button" data-act="open-cache">继续</button>`;
+    } else if (job.phase === 'error') {
+        state = 'error';
+        title = '缓存没有开始';
+        sub = `${job.qualityLabel || '高品质'} · ${job.error || '本地音乐服务暂时不可用'}`;
+        pctText = '';
+        iconName = 'alert';
+        footText = '请确认本地服务在线后重试';
+        action = `<button class="md-cache-cancel" type="button" data-act="open-cache">重试</button>`;
+    } else if (stats.failed > 0) {
+        state = 'error';
+        title = '缓存完成，部分失败';
+        sub = `${job.qualityLabel || '高品质'} · 成功 ${stats.done}/${stats.total} 首 · ${stats.failed} 首失败`;
+        pctText = `${stats.done}/${stats.total}`;
+        iconName = 'alert';
+        footText = '失败曲目可以重新选择音质再试';
+        action = `<button class="md-cache-cancel" type="button" data-act="open-cache">重试失败</button>`;
+    } else {
+        state = 'done';
+        title = '歌单已缓存';
+        sub = `${job.qualityLabel || '高品质'} · ${stats.done}/${stats.total} 首${stats.bytes ? ` · 共 ${formatBytes(stats.bytes)}` : ''}`;
+        pctText = '100%';
+        iconName = 'check';
+        footText = '已保存到本机 · 没有网络也能在 Folia 里播放';
+        action = `<button class="md-cache-cancel" type="button" data-act="goto-downloads">下载页</button>`;
+    }
+    return `<div class="md-cache-card" data-state="${state}">
+        <div class="md-cache-head">
+            <span class="md-cache-icon">${job.phase === 'queuing' ? spinnerSvg(16) : icon(iconName, 16)}</span>
+            <div class="md-cache-main">
+                <div class="md-cache-title">${esc(title)}</div>
+                <div class="md-cache-sub">${esc(sub)}</div>
+            </div>
+            ${pctText ? `<span class="md-cache-pct">${esc(pctText)}</span>` : ''}
+        </div>
+        <div class="md-cache-progress"><i style="width:${job.phase === 'done' ? 100 : Math.max(state === 'done' ? 100 : 2, stats.percent)}%"></i></div>
+        <div class="md-cache-foot">
+            <span class="md-cache-now">${esc(footText)}</span>
+            ${action}
+        </div>
+    </div>`;
+}
+
+function scrollCacheCardIntoView(host = 'playlist') {
+    setTimeout(() => {
+        try {
+            const el = panel.root && panel.root.querySelector(`[data-cache-host="${host}"] .md-cache-card`);
+            if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } catch { /* ignore */ }
+    }, 90);
+}
+
+function updateCacheJobView(light = false) {
+    if (!panel.mounted || !panel.root) return;
+    if (!light) reconcileCacheJob();
+    const job = panel.playlistCache;
+    const matches = cacheJobMatchesPlaylist(job, panel.playlist);
+    const html = job ? cacheCardHtml(job) : '';
+    panel.root.querySelectorAll('[data-cache-host="playlist"]').forEach((el) => {
+        el.innerHTML = job && matches ? html : '';
+    });
+    panel.root.querySelectorAll('[data-cache-host="global"]').forEach((el) => {
+        const show = job && !matches && isCacheJobActive(job);
+        el.innerHTML = show ? html : '';
+    });
+    const label = panel.root.querySelector('[data-cache-btn-label]');
+    if (label && panel.playlist) label.textContent = cacheActionLabel(panel.playlist);
+}
+
+// ---------------------------------------------------------------------------
+// Mod-level state (kept across home-tab unmount/mount within the app session)
+// ---------------------------------------------------------------------------
+
+let foliumRef = null;
+
+const panel = {
+    mounted: false,
+    root: null,
+    styleEl: null,
+    refs: {},
+    view: 'search',
+    source: 'migu',
+    qualityBySource: { migu: 'high', kuwo: 'high', qq: 'high', kugou: 'high', qianqian: 'high', netease: 'high' },
+    sourceConfigs: {},
+    query: '',
+    draftQuery: '',
+    results: [],
+    searchLoading: false,
+    searchError: '',
+    searchSeq: 0,
+    history: [],
+    tasks: [],
+    library: [],
+    downloadDir: '',
+    doneCount: -1,
+    playlistInput: '',
+    playlistLoading: false,
+    playlistError: '',
+    playlist: null,
+    playlistExpanded: false,
+    playlistImporting: false,
+    playlistImported: false,
+    playlistCache: null,
+    libraryLimit: 60,
+    sheet: null,
+    serverStatus: 'connecting',
+    serverPromise: null,
+    playBusyKey: '',
+    dlRequestKeys: new Set(),
+    confirmDeleteId: '',
+    downloadsSig: '',
+    mountedAt: 0,
+    health: null,
+    updateImporting: false,
+};
+
+const songCache = new Map();       // "source|id" -> dto (remote)
+const localLibraryCache = new Map(); // library id -> item
+const dtoRegistry = new Map();     // "source|id" -> dto (remote + local)
+const pendingQuality = new Map();  // "source|id" -> quality attached when getSong runs
+const providerMap = { value: null };
+
+class ApiError extends Error {
+    constructor(message, status) {
+        super(message);
+        this.name = 'ApiError';
+        this.status = status || 0;
+    }
+}
+
+function friendlyNetworkError(error) {
+    const msg = String((error && error.message) || error || '');
+    if (/timeout|timed out|超时/i.test(msg)) return '请求超时，请检查网络后重试';
+    return '无法连接本地音乐服务，请稍后重试';
+}
+
+async function api(path, options = {}) {
+    const { method = 'GET', body, timeoutMs = 20000 } = options;
+    let res;
+    try {
+        res = await foliumRef.net.fetch(BASE + path, {
+            method,
+            headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+            body: body !== undefined ? JSON.stringify(body) : undefined,
+            timeoutMs,
+        });
+    } catch (error) {
+        throw new ApiError(friendlyNetworkError(error), 0);
+    }
+    let data = null;
+    try { data = await res.json(); } catch { data = null; }
+    if (!res.ok) throw new ApiError((data && data.error) || `请求失败（${res.status}）`, res.status);
+    if (data && data.error) throw new ApiError(data.error, res.status);
+    return data;
+}
+
+function defaultQualities(source) {
+    return DEFAULT_QUALITIES[source] ? DEFAULT_QUALITIES[source].map((item) => ({ ...item })) : [];
+}
+
+function sourceConfig(source) {
+    const meta = SOURCE_META[source] || SOURCE_META.migu;
+    const config = panel.sourceConfigs[source];
+    return {
+        id: source,
+        name: (config && config.name) || meta.name,
+        short: (config && config.short) || meta.short,
+        mark: (config && config.mark) || meta.mark,
+        color: (config && config.color) || meta.color,
+        defaultQuality: (config && config.defaultQuality) || 'high',
+        qualities: (config && Array.isArray(config.qualities) && config.qualities.length) ? config.qualities : defaultQualities(source),
+    };
+}
+
+function qualitiesOf(source) {
+    return sourceConfig(source).qualities;
+}
+
+function ensureQualitySelections() {
+    for (const source of REMOTE_SOURCES) {
+        const options = qualitiesOf(source).map((item) => item.value);
+        if (!options.includes(panel.qualityBySource[source])) {
+            const preferred = ['high', 'standard', sourceConfig(source).defaultQuality];
+            const picked = preferred.find((value) => options.includes(value)) || options[0] || 'high';
+            panel.qualityBySource[source] = picked;
+        }
+    }
+}
+
+function qualityFor(source) {
+    ensureQualitySelections();
+    return panel.qualityBySource[source] || 'high';
+}
+
+function qualityLabelOf(source, value) {
+    const found = qualitiesOf(source).find((item) => item.value === value);
+    return found ? found.label : (value || '高品质');
+}
+
+function foliaQualityLevels(source) {
+    const available = new Set(qualitiesOf(source).map((item) => item.value));
+    const list = FOLIA_QUALITY_ORDER.filter((value) => value === 'standard' || value === 'high' || available.has(value));
+    return list.length ? list : ['standard', 'high'];
+}
+
+function splitArtists(artist) {
+    const parts = String(artist || '').split(/\s*(?:、|,|，|&|\/|\|)\s*/).map((name) => name.trim()).filter(Boolean);
+    if (!parts.length) parts.push('未知歌手');
