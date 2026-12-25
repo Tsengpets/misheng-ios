@@ -1,0 +1,206 @@
+    /// `{status, headers:[{name,value}], bodyBase64}`（与 FoliaNative.httpRequest 对齐）。
+    private static func httpResponse(status: Int,
+                                      headers: [AnyHashable: Any],
+                                      body: Data) -> [String: Any] {
+        var headerList: [[String: String]] = []
+        for (key, value) in headers {
+            guard let name = key as? String else { continue }
+            headerList.append(["name": name, "value": String(describing: value)])
+        }
+        return [
+            "status": status,
+            "headers": headerList,
+            "bodyBase64": body.base64EncodedString(),
+        ]
+    }
+
+    private static func httpResponse(status: Int,
+                                      headers: [String: String],
+                                      body: Data) -> [String: Any] {
+        let mapped: [AnyHashable: Any] = headers
+        return httpResponse(status: status, headers: mapped, body: body)
+    }
+
+    private static func queryItems(of url: URL) -> [String: String] {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return [:]
+        }
+        var result: [String: String] = [:]
+        components.queryItems?.forEach { item in
+            result[item.name] = item.value ?? ""
+        }
+        return result
+    }
+
+    private func stringMap(_ value: Any?) -> [String: String] {
+        guard let dict = value as? [String: Any] else { return [:] }
+        var result: [String: String] = [:]
+        for (key, item) in dict {
+            result[key] = String(describing: item)
+        }
+        return result
+    }
+
+    // MARK: - 远程音频注册
+
+    private func registerRemoteAudio(_ payload: [String: Any]) throws -> [String: Any] {
+        guard let raw = payload["url"] as? String, !raw.isEmpty,
+              let url = URL(string: raw) else {
+            throw FullBridgeError.invalidRequest("registerRemoteAudio 缺少有效 url")
+        }
+        let headers = stringMap(payload["headers"])
+        let token = UUID().uuidString
+        remoteTargets[token] = LocalProxyServer.Target(url: url, headers: headers)
+        guard audioPort != 0 else {
+            throw FullBridgeError.invalidRequest("本地音频代理尚未启动")
+        }
+        // LocalProxyServer 现有路由为 /stream/<token>；前端只消费返回的 URL，不关心路径段名。
+        return ["url": "http://127.0.0.1:\(audioPort)/stream/\(token)"]
+    }
+
+    // MARK: - FoliaMods.list
+
+    private func foliaModsList() -> [String: Any] {
+        // NativeMod 形状（androidModsBridge.ts:86-95）：
+        // {id, dir, manifest: JSON 字符串, digest, enabled, clientUrl, rootUrl, signature}
+        let manifest = loadModManifest()
+        let manifestString: String
+        if let data = try? JSONSerialization.data(withJSONObject: manifest, options: [.fragmentsAllowed]),
+           let text = String(data: data, encoding: .utf8) {
+            manifestString = text
+        } else {
+            manifestString = "{}"
+        }
+        let clientUrl = "app://localhost/mods/musicdl/client.mjs"
+        let nativeMod: [String: Any] = [
+            "id": "musicdl",
+            "dir": "musicdl",
+            "manifest": manifestString,
+            "digest": "",
+            "enabled": true,
+            "clientUrl": clientUrl,
+            "rootUrl": "app://localhost/mods/musicdl",
+            "signature": ["status": "builtin"],
+        ]
+        return ["mods": [nativeMod]]
+    }
+
+    /// 从 Bundle 读取内置 musicdl mod.json；读取失败时回退到最小内联清单。
+    private func loadModManifest() -> [String: Any] {
+        let candidates = [
+            "mods/musicdl/mod.json",
+            "public/mods/musicdl/mod.json",
+        ]
+        for name in candidates {
+            if let url = Bundle.main.url(forResource: name, withExtension: nil),
+               let data = try? Data(contentsOf: url),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                return json
+            }
+        }
+        return [
+            "folium": 2,
+            "id": "musicdl",
+            "name": "musicdl · 在线音乐与缓存",
+            "version": "2.4.0",
+            "permissions": ["net.fetch", "playback.control", "playback.queue", "filesystem.data"],
+            "client": "client.mjs",
+            "sources": [],
+        ]
+    }
+
+    // MARK: - Cookie 罐
+
+    private func cookieStore() -> WKWebsiteDataStore {
+        WKWebsiteDataStore.default()
+    }
+
+    private func filterCookies(_ cookies: [HTTPCookie],
+                               url: String?,
+                               domain: String?) -> [HTTPCookie] {
+        let host = { () -> String? in
+            guard let url, let parsed = URL(string: url) else { return nil }
+            return parsed.host
+        }()
+        let domainFilter = domain ?? host
+        return cookies.filter { cookie in
+            guard let domainFilter, !domainFilter.isEmpty else { return true }
+            return matchesDomain(cookie.domain, suffix: domainFilter)
+        }
+    }
+
+    private func matchesDomain(_ cookieDomain: String, suffix: String) -> Bool {
+        let cd = cookieDomain.lowercased().trimmingCharacters(in: .init(charactersIn: "."))
+        let sd = suffix.lowercased().trimmingCharacters(in: .init(charactersIn: "."))
+        return cd == sd || cd.hasSuffix(".\(sd)")
+    }
+
+    private func cookieRow(_ cookie: HTTPCookie) -> [String: Any] {
+        [
+            "name": cookie.name,
+            "value": cookie.value,
+            "domain": cookie.domain,
+            "path": cookie.path,
+            "secure": cookie.isSecure,
+            "session": cookie.expiresDate == nil,
+            "httpOnly": cookie.isHTTPOnly,
+        ]
+    }
+
+    private func cookiesGetAll(_ payload: [String: Any]) async -> [String: Any] {
+        let cookies = await cookieStore().httpCookieStore.allCookies()
+        let rows = filterCookies(cookies, url: payload["url"] as? String, domain: payload["domain"] as? String)
+            .map(cookieRow)
+        return ["cookies": rows]
+    }
+
+    private func cookiesGetBatch(_ payload: [String: Any]) async -> [String: Any] {
+        let targets = payload["targets"] as? [[String: Any]] ?? []
+        let cookies = await cookieStore().httpCookieStore.allCookies()
+        let results: [[[String: Any]]] = targets.map { target in
+            let url = target["url"] as? String
+            let domain = target["domain"] as? String
+            return filterCookies(cookies, url: url, domain: domain).map(cookieRow)
+        }
+        return ["results": results]
+    }
+
+    private func cookiesGet(_ payload: [String: Any]) async -> [String: Any] {
+        let cookies = await cookieStore().httpCookieStore.allCookies()
+        let rows = filterCookies(cookies, url: payload["url"] as? String, domain: payload["domain"] as? String)
+        let name = payload["name"] as? String
+        let match = rows.first { $0["name"] as? String == name }
+        return ["cookie": match ?? NSNull()]
+    }
+
+    private func cookiesSet(_ payload: [String: Any]) async -> [String: Any] {
+        guard let name = payload["name"] as? String, !name.isEmpty else {
+            return ["ok": false]
+        }
+        let value = payload["value"] as? String ?? ""
+        let domain = payload["domain"] as? String
+        let url = payload["url"] as? String
+        let resolvedDomain: String?
+        if let domain, !domain.isEmpty {
+            resolvedDomain = domain
+        } else if let url, let host = URL(string: url)?.host {
+            resolvedDomain = host
+        }
+        var properties: [HTTPCookiePropertyKey: Any] = [
+            .name: name,
+            .value: value,
+            .path: payload["path"] as? String ?? "/",
+        ]
+        if let resolvedDomain { properties[.domain] = resolvedDomain }
+        if payload["secure"] as? Bool == true { properties[.secure] = true }
+        guard let cookie = HTTPCookie(properties: properties) else {
+            return ["ok": false]
+        }
+        await cookieStore().httpCookieStore.setCookie(cookie)
+        return ["ok": true]
+    }
+
+    private func cookiesRemove(_ payload: [String: Any]) async -> [String: Any] {
+        let name = payload["name"] as? String
+        let cookies = await cookieStore().httpCookieStore.allCookies()
+        let store = cookieStore().httpCookieStore
