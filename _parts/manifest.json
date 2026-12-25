@@ -1,0 +1,193 @@
+{
+ "files": [
+  {
+   "path": "Misheng/Sources/DownloadStore.swift",
+   "sha256": "bb889c51242f44adfa811e0785f162aabd3d2e787404f12c953f299a39cb6918",
+   "trim": 0,
+   "bytes": 18069,
+   "parts": 2
+  },
+  {
+   "path": "Misheng/Sources/LocalBackend.swift",
+   "sha256": "9fd7b61763418c8d0cb5f86204fa36cc75da5a255899791d7a0867917e9103f3",
+   "trim": 0,
+   "bytes": 41683,
+   "parts": 4
+  },
+  {
+   "path": "Misheng/Sources/PlayerStore.swift",
+   "sha256": "9035cf6edacfad12c5ef17edfc00a3f38be77f28292202653eb7e2895d97bf42",
+   "trim": 0,
+   "bytes": 38040,
+   "parts": 4
+  },
+  {
+   "path": "Misheng/Sources/PlaylistLibrary.swift",
+   "sha256": "a3190ef5291411b5f86d44777114527012fec785bd46c80cd4c0483fc2d89069",
+   "trim": 0,
+   "bytes": 14658,
+   "parts": 2
+  },
+  {
+   "path": "Misheng/Sources/PlaylistTools.swift",
+   "sha256": "555398fa69189d58b94e7679580d24acb06b14c5fa8f8c0dd54abc27c09a5395",
+   "trim": 0,
+   "bytes": 18370,
+   "parts": 2
+  },
+  {
+   "path": "Misheng/Sources/QQDailyService.swift",
+   "sha256": "13c3481566bcacd7efc2f68665be2157e56cca5cae55574fa3a9de358ccfb2fa",
+   "trim": 0,
+   "bytes": 27372,
+   "parts": 3
+  },
+  {
+   "path": "Misheng/Sources/SourceRuleCenter.swift",
+   "sha256": "8fdbe40a388877b47ceaa47e2dd79487c84f863ee5f32117007e7dd6c14518d8",
+   "trim": 0,
+   "bytes": 9978,
+   "parts": 1
+  },
+  {
+   "path": "Misheng/Sources/SyncStore.swift",
+   "sha256": "5246260058058aa92374de00012df5538639e64bf18d857a32df9b5afa9dba7b",
+   "trim": 0,
+   "bytes": 17252,
+   "parts": 2
+  },
+  {
+   "path": "Misheng/Sources/TrackMatcher.swift",
+   "sha256": "989d5ae9ba119e8ac4f2a0e08df012dd7e658aa7f4157cbd9f0f5b4ed6659d17",
+   "trim": 1,
+   "bytes": 9432,
+   "parts": 1
+  },
+  {
+   "path": "Misheng/Sources/TrackResolver.swift",
+   "sha256": "d886abd40131a254971f88703434eaab2012e1b3090927e62cbacec923509918",
+   "trim": 1,
+   "bytes": 4579,
+   "parts": 1
+  },
+  {
+   "path": "Misheng/Views/DownloadsView.swift",
+   "sha256": "6c92321eab982c1662a571b752c3eaa5166a1543ad34a07f267d15043bb67a14",
+   "trim": 0,
+   "bytes": 14729,
+   "parts": 2
+  },
+  {
+   "path": "Misheng/Views/LocalFilesView.swift",
+   "sha256": "383ba096e9aef94396d3088203434e5ecd3c8fffd6c9b15afaf27ae25f1988a4",
+   "trim": 0,
+   "bytes": 8021,
+   "parts": 1
+  },
+  {
+   "path": "Misheng/Views/PlaylistImportView.swift",
+   "sha256": "f0b00512a1a07e9761a61d65c2a2ab67b08cb884934d353199add8f1695c77c2",
+   "trim": 1,
+   "bytes": 10157,
+   "parts": 1
+  },
+  {
+   "path": "Misheng/Views/PlaylistToolsView.swift",
+   "sha256": "4610c5acec1606b2b3ee4ac21e53a3f93e90ebbf9ebf8e959007d7247270ea61",
+   "trim": 0,
+   "bytes": 19131,
+   "parts": 2
+  },
+  {
+   "path": "Misheng/Views/QQDailyView.swift",
+   "sha256": "a909486474b8462889b4c8038f8e9d2493eee16d33decfe1000763b52b5ff9b1",
+   "trim": 0,
+   "bytes": 14972,
+   "parts": 2
+  },
+  {
+   "path": "Misheng/Views/RootView.swift",
+   "sha256": "f1be24e8d76d82802277eb9a2cefcf9848af3fc92947fc889e8c7a32f4017b61",
+   "trim": 0,
+   "bytes": 11623,
+   "parts": 2
+  },
+  {
+   "path": "Misheng/Views/SettingsView.swift",
+   "sha256": "be69e3d41e4d6e3985ffcecfadd4e0be5c23cbd13a1bc6a2ba193baeebe9e272",
+   "trim": 0,
+   "bytes": 12021,
+   "parts": 2
+  },
+  {
+   "path": "Misheng/Views/SourceHealthView.swift",
+   "sha256": "4b72f93baec731c9c22739ff677832273900c3b9f48d8b3f268399fa730802d4",
+   "trim": 0,
+   "bytes": 7837,
+   "parts": 1
+  },
+  {
+   "path": "Misheng/Views/SourceUpdateView.swift",
+   "sha256": "7947aa0dc6668062f35577096c012b40e27dc6f22f9fe85947e0215faff6df7f",
+   "trim": 0,
+   "bytes": 12458,
+   "parts": 2
+  },
+  {
+   "path": "Misheng/Views/SyncView.swift",
+   "sha256": "33af5ed5766df998da3baf045a866aa3446d722494dcbbc3b020c3f64cfe1e7a",
+   "trim": 0,
+   "bytes": 13098,
+   "parts": 2
+  },
+  {
+   "path": "README.md",
+   "sha256": "be6b6427cae058a02c17a534eb50638da6d0221c27cea998d532a90622e7cc9b",
+   "trim": 1,
+   "bytes": 10398,
+   "parts": 1
+  },
+  {
+   "path": "sync-worker/PROTOCOL.md",
+   "sha256": "befb8262f43a89ba9893cc9375e286f2c8587e07d501293d328ce954b2237add",
+   "trim": 0,
+   "bytes": 9634,
+   "parts": 1
+  },
+  {
+   "path": "sync-worker/selftest.mjs",
+   "sha256": "d2b385fc5e8986dd95561bd00ee29032b1208f05e6107b34c065075da3a881c7",
+   "trim": 0,
+   "bytes": 16133,
+   "parts": 2
+  },
+  {
+   "path": "sync-worker/worker.js",
+   "sha256": "948f3293a7ce765d2c2a26b1422ec0f8442f60a5e0f0519e7e46979ef4ae6c50",
+   "trim": 0,
+   "bytes": 11818,
+   "parts": 2
+  },
+  {
+   "path": "tests/live-api-check.py",
+   "sha256": "6ff9ea3c784411097799041190df309c630795835ec5884ab184e73819b47be4",
+   "trim": 0,
+   "bytes": 14958,
+   "parts": 2
+  },
+  {
+   "path": "tests/matcher-tests/main.swift",
+   "sha256": "242d4d4aea8f216c07a7029dbc79878f7e97bae09492d6738640f925162a4ecd",
+   "trim": 0,
+   "bytes": 12026,
+   "parts": 2
+  },
+  {
+   "path": "validation/VALIDATION.md",
+   "sha256": "4491503e49f4e7e90d0d5c1a1a63082b9e62d9fe669d04ea74fe52755190b374",
+   "trim": 0,
+   "bytes": 6811,
+   "parts": 1
+  }
+ ]
+}
