@@ -1,0 +1,176 @@
+                    fixable: true,
+                    fixed: autoFix
+                ))
+                if autoFix {
+                    let filledKey = "fixed:\(title)|\(artist)|\(track.durationMs)"
+                    finalTrack = LocalPlaylistTrack(
+                        title: finalTrack.title,
+                        artists: finalTrack.artists,
+                        album: finalTrack.album,
+                        durationMs: finalTrack.durationMs,
+                        coverURL: finalTrack.coverURL,
+                        provider: finalTrack.provider,
+                        localId: finalTrack.localId,
+                        qqMid: finalTrack.qqMid,
+                        key: filledKey
+                    )
+                }
+            }
+
+            if !dropped {
+                kept.append(finalTrack)
+                if !finalTrack.key.isEmpty { seenKeys.insert(finalTrack.key) }
+                if !finalTrack.qqMid.isEmpty { seenQQ.insert(finalTrack.qqMid) }
+                seenComposite.insert(composite)
+            }
+        }
+
+        if autoFix {
+            playlists[idx].tracks = kept
+            playlists[idx].updatedAt = Date()
+            LocalPlaylistStorage.save(playlists)
+        }
+
+        return PlaylistHealthReport(
+            playlistID: playlistID,
+            totalBefore: totalBefore,
+            totalAfter: autoFix ? kept.count : totalBefore,
+            issues: issues
+        )
+    }
+
+    // MARK: - 整体替换（云同步应用）
+
+    func replaceAll(with list: [LocalPlaylist]) {
+        playlists = list
+        if let active = activePlaylistID, !list.contains(where: { $0.id == active }) {
+            activePlaylistID = nil
+        }
+        LocalPlaylistStorage.save(playlists)
+    }
+
+    // MARK: - 公开歌单导入（独立模式）
+
+    @discardableResult
+    func importPublicPlaylistAsLocal(url raw: String, in player: PlayerStore) async -> LocalPlaylist? {
+        let link = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !link.isEmpty else {
+            errorMessage = "请先粘贴歌单链接"
+            return nil
+        }
+        guard player.isStandalone else {
+            errorMessage = "当前为电脑后端模式，公开歌单导入仅支持独立运行"
+            return nil
+        }
+        do {
+            let result = try await LocalBackend.shared.parsePlaylist(url: link)
+            let pid = "public-\(Self.fnv1a64Hex(link))"
+            let tracks: [LocalPlaylistTrack] = result.tracks.enumerated().map { index, item in
+                LocalPlaylistTrack(
+                    title: item.title,
+                    artists: item.artists.joined(separator: " / "),
+                    album: item.album,
+                    durationMs: item.durationMs,
+                    coverURL: item.coverURL,
+                    provider: "public.\(result.source ?? "")",
+                    localId: item.qqMid.isEmpty ? "" : "qq",
+                    qqMid: item.qqMid,
+                    key: "public:\(pid):\(index)"
+                )
+            }
+            guard !tracks.isEmpty else {
+                errorMessage = "歌单中没有可读取的曲目"
+                return nil
+            }
+            let trimmedName = (result.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let playlist = upsertPlaylist(
+                id: pid,
+                name: trimmedName.isEmpty ? "公开歌单" : trimmedName,
+                coverURL: result.coverURL ?? "",
+                sourceURL: link,
+                tracks: tracks
+            )
+            errorMessage = nil
+            return playlist
+        } catch {
+            errorMessage = LocalBackend.message(for: error)
+            return nil
+        }
+    }
+
+    // MARK: - Track 映射
+
+    func makeLocalTrack(from track: Track, playlistID: String) -> LocalPlaylistTrack? {
+        let title = track.songName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return nil }
+        let durationMs = track.durationMs > 0 ? track.durationMs : track.durationSeconds * 1000
+        let provider = track.providerId.isEmpty ? track.source : track.providerId
+        let localId: String
+        if !track.qqMid.isEmpty {
+            localId = "qq"
+        } else {
+            let lower = track.providerId.lowercased()
+            localId = ["qq", "migu", "netease", "kuwo"].contains(lower) ? lower : ""
+        }
+        let key = "local:\(playlistID):\(UUID().uuidString.lowercased())"
+        return LocalPlaylistTrack(
+            title: title,
+            artists: track.singers,
+            album: track.album,
+            durationMs: durationMs,
+            coverURL: track.coverURL,
+            provider: provider,
+            localId: localId,
+            qqMid: track.qqMid,
+            key: key
+        )
+    }
+
+    // MARK: - 私有辅助
+
+    private static func compositeKey(title: String, artists: String, durationMs: Int) -> String {
+        "\(title)|\(artists)|\(durationMs)"
+    }
+
+    private static func tracksDuplicate(lhs: LocalPlaylistTrack, rhs: LocalPlaylistTrack) -> Bool {
+        if !lhs.key.isEmpty, lhs.key == rhs.key { return true }
+        if !lhs.qqMid.isEmpty, lhs.qqMid == rhs.qqMid { return true }
+        if compositeKey(title: lhs.title, artists: lhs.artists, durationMs: lhs.durationMs)
+            == compositeKey(title: rhs.title, artists: rhs.artists, durationMs: rhs.durationMs) {
+            return true
+        }
+        return false
+    }
+
+    private static func dedupeTracks(_ tracks: [LocalPlaylistTrack]) -> [LocalPlaylistTrack] {
+        var seenKeys = Set<String>()
+        var seenQQ = Set<String>()
+        var seenComposite = Set<String>()
+        var result: [LocalPlaylistTrack] = []
+        for track in tracks {
+            let composite = compositeKey(title: track.title, artists: track.artists, durationMs: track.durationMs)
+            if !track.key.isEmpty, seenKeys.contains(track.key) { continue }
+            if !track.qqMid.isEmpty, seenQQ.contains(track.qqMid) { continue }
+            if seenComposite.contains(composite) { continue }
+            if !track.key.isEmpty { seenKeys.insert(track.key) }
+            if !track.qqMid.isEmpty { seenQQ.insert(track.qqMid) }
+            seenComposite.insert(composite)
+            result.append(track)
+        }
+        return result
+    }
+
+    private static func dailyDateSuffix(from name: String) -> String {
+        name.components(separatedBy: " ").last ?? ""
+    }
+
+    /// FNV-1a 64 位十六进制（本地稳定键，不使用 hashValue，跨进程一致）
+    private static func fnv1a64Hex(_ text: String) -> String {
+        var hash: UInt64 = 14695981039346656037
+        for byte in text.utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 1099511628211
+        }
+        return String(hash, radix: 16)
+    }
+}
