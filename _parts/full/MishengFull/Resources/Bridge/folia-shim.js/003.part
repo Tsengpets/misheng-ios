@@ -1,0 +1,128 @@
+    return 'folia:mod:' + modId + ':' + kind;
+  }
+
+  function nativePromise(pluginName, method, options) {
+    options = options || {};
+    if (pluginName === 'FoliaMods') {
+      if (method === 'list') return nativeCall('foliaModsList');
+      return Promise.resolve({});
+    }
+    if (pluginName === 'FoliaNode') {
+      if (method === 'readData') {
+        try {
+          var raw = localStorage.getItem(nodeStorageKey(options.modId, options.kind || 'data'));
+          return Promise.resolve({ json: raw || '{}' });
+        } catch (e) { return Promise.resolve({ json: '{}' }); }
+      }
+      if (method === 'writeData') {
+        try {
+          localStorage.setItem(nodeStorageKey(options.modId, options.kind || 'data'), String(options.json || '{}'));
+        } catch (e) { /* best-effort */ }
+        return Promise.resolve({ ok: true });
+      }
+      return Promise.resolve({});
+    }
+    return Promise.resolve({});
+  }
+
+  function nativeCallback(pluginName, method, options, callback) {
+    nativePromise(pluginName, method, options).then(function (res) {
+      if (typeof callback === 'function') callback(res);
+    });
+  }
+
+  var PluginHeaders = [
+    { name: 'FoliaMods', methods: [
+      { name: 'list', rtype: 'promise' },
+      { name: 'importZip', rtype: 'promise' },
+      { name: 'remove', rtype: 'promise' },
+      { name: 'setEnabled', rtype: 'promise' },
+      { name: 'dispose', rtype: 'promise' },
+      { name: 'readFile', rtype: 'promise' },
+      { name: 'installZipFromBase64', rtype: 'promise' },
+    ] },
+    { name: 'FoliaNode', methods: [
+      { name: 'status', rtype: 'promise' },
+      { name: 'rpc', rtype: 'promise' },
+      { name: 'events', rtype: 'promise' },
+      { name: 'reload', rtype: 'promise' },
+      { name: 'clearData', rtype: 'promise' },
+      { name: 'readData', rtype: 'promise' },
+      { name: 'writeData', rtype: 'promise' },
+      { name: 'pushRuntimeSnapshot', rtype: 'promise' },
+      { name: 'modStates', rtype: 'promise' },
+    ] },
+  ];
+
+  // core 的 getPlatformId 优先检查 androidBridge；置位后 core 判定为 android。
+  window.androidBridge = true;
+
+  window.Capacitor = {
+    getPlatform: function () { return 'android'; },
+    isNativePlatform: function () { return true; },
+    isNative: true,
+    getPlatformVersion: function () { return '17.0'; },
+    Plugins: Plugins,
+    CapacitorHttp: { request: capacitorHttpRequest },
+    registerPlugin: registerPlugin,
+    addListener: function () { return { remove: function () {} }; },
+    removeListener: function () {},
+    convertFileSrc: function (path) { return path; },
+    nativePlatform: true,
+    nativePromise: nativePromise,
+    nativeCallback: nativeCallback,
+    PluginHeaders: PluginHeaders,
+  };
+
+  // 直挂全局，兼容直接读 window.FoliaNative 的调用路径。
+  window.FoliaNative = FoliaNative;
+  window.FoliaMods = FoliaMods;
+  window.FoliaNode = FoliaNode;
+  window.FoliaMusicdlNative = FoliaMusicdlNative;
+
+  // ---------------------------------------------------------------------------
+  // Service Worker：WKWebView / 测试浏览器均不承载 PWA SW，静默 no-op
+  // ---------------------------------------------------------------------------
+
+  if ('serviceWorker' in navigator) {
+    var swNoop = {
+      register: function () { return Promise.resolve({}); },
+      getRegistration: function () { return Promise.resolve(null); },
+      getRegistrations: function () { return Promise.resolve([]); },
+      ready: Promise.resolve(null),
+      addEventListener: function () {},
+      removeEventListener: function () {},
+    };
+    try {
+      Object.defineProperty(navigator, 'serviceWorker', { value: swNoop, configurable: true });
+    } catch (e) {
+      navigator.serviceWorker = swNoop;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 低电量钩子：原生广播经 __foliaSetLowPower 降级动画；harness 下默认关闭
+  // ---------------------------------------------------------------------------
+
+  var lowPowerStyle = document.createElement('style');
+  lowPowerStyle.textContent =
+    '.folia-low-power *, .folia-low-power *::before, .folia-low-power *::after {' +
+    'animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }';
+  function installLowPowerStyle() {
+    var host = document.head || document.documentElement;
+    if (host) {
+      host.appendChild(lowPowerStyle);
+    } else if (document.addEventListener) {
+      document.addEventListener('DOMContentLoaded', function () {
+        if (document.head) document.head.appendChild(lowPowerStyle);
+      });
+    }
+  }
+  installLowPowerStyle();
+
+  window.__foliaSetLowPower = function (on) {
+    try {
+      if (document.body) document.body.classList.toggle('folia-low-power', !!on);
+    } catch (e) { /* body 尚未就绪时忽略 */ }
+  };
+})();
