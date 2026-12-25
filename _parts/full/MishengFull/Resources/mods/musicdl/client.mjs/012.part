@@ -1,0 +1,105 @@
+            <button class="md-secondary-btn" data-act="import-playlist" ${panel.playlistImporting || panel.playlistImported ? 'disabled' : ''}>${panel.playlistImporting ? spinnerSvg(14) : icon(panel.playlistImported ? 'check' : 'folder', 14)}<span>${panel.playlistImporting ? '正在写入…' : (panel.playlistImported ? '已存入 Folia 歌单' : '导入到 Folia 歌单')}</span></button>
+        </div>
+        <div data-cache-host="playlist"></div>
+        <div class="md-song-list">${shown.map((dto, index) => songRowHtml(dto, { index })).join('')}</div>
+        ${tracks.length > 20 ? `<div style="display:flex;justify-content:center;margin-top:10px"><button class="md-secondary-btn" data-act="expand-playlist">${icon('chevronDown', 14)}<span>${panel.playlistExpanded ? '收起' : `展开全部 ${tracks.length} 首`}</span></button></div>` : ''}
+    </div>`;
+    updateCacheJobView(true);
+}
+
+function sheetHtml() {
+    const sheet = panel.sheet;
+    if (!sheet) return '';
+    if (sheet.type === 'quality') {
+        const cfg = sourceConfig(sheet.source);
+        const selected = qualityFor(sheet.source);
+        return `<div class="md-sheet" role="dialog" aria-modal="true" aria-label="${esc(cfg.name)} 音质">
+            <div class="md-sheet-grip"></div>
+            <div class="md-sheet-head"><h3>${esc(cfg.name)} · 音质</h3><button class="md-icon-btn" data-act="close-sheet" aria-label="关闭">${icon('x', 18)}</button></div>
+            <p class="md-sheet-sub">播放和下载都会使用这里的音质；遇到 VIP 歌曲时会自动回落到可播放的音质。</p>
+            ${cfg.qualities.map((q) => `<button class="md-quality-option ${q.value === selected ? 'active' : ''}" data-act="pick-quality" data-source="${esc(sheet.source)}" data-quality="${esc(q.value)}">
+                <span class="md-quality-main">
+                    <span class="md-quality-name">${esc(q.label)}${q.vip ? '<i class="md-vip">VIP</i>' : ''}</span>
+                    <span class="md-quality-meta">${esc(String(q.format || '').toUpperCase())}${q.bitrate ? ` · ${q.bitrate}kbps` : ''}${(q.value === 'lossless' || q.value === 'hires') ? ' · 无损' : ''}</span>
+                </span>
+                <span class="md-quality-check">${icon('check', 13, 2.2)}</span>
+            </button>`).join('')}
+        </div>`;
+    }
+    if (sheet.type === 'cache-quality') {
+        const pl = panel.playlist;
+        if (!pl) return '';
+        const source = pl.source || 'migu';
+        const cfg = sourceConfig(source);
+        const opts = (cfg.qualities && cfg.qualities.length) ? cfg.qualities : defaultQualities(source);
+        const selected = opts.some((item) => item.value === sheet.quality) ? sheet.quality : ((opts[0] && opts[0].value) || 'high');
+        const selectedOption = opts.find((item) => item.value === selected) || {};
+        const tracks = pl.tracks || [];
+        const fallback = source || 'migu';
+        const totalKeys = new Set(tracks.filter((dto) => dto && dto.source !== 'local' && dto.id).map((dto) => `${dto.source || fallback}|${dto.id}`)).size;
+        const cachedSameQuality = cachedKeysForPlaylist(pl, selected).size;
+        const remaining = Math.max(0, totalKeys - cachedSameQuality);
+        const meta = SOURCE_META[source] || SOURCE_META.migu;
+        return `<div class="md-sheet" role="dialog" aria-modal="true" aria-label="缓存歌单并选择音质">
+            <div class="md-sheet-grip"></div>
+            <div class="md-sheet-head"><h3>缓存歌单 · 选择音质</h3><button class="md-icon-btn" data-act="close-sheet" aria-label="关闭">${icon('x', 18)}</button></div>
+            <div class="md-cache-sheet-hero">
+                ${coverHtml(tracks[0] ? tracks[0].cover : '', '')}
+                <div class="md-cache-sheet-main">
+                    <div class="md-cache-sheet-name">${esc(pl.name || '导入的歌单')}</div>
+                    <div class="md-cache-sheet-meta">${esc(meta.name)} · ${tracks.length} 首${cachedSameQuality ? ` · 该音质已缓存 ${cachedSameQuality} 首` : ''}</div>
+                </div>
+            </div>
+            <p class="md-sheet-sub">按所选音质把整张歌单缓存到本机；缓存后即使没有网络，也能在 Folia 里直接播放。</p>
+            <p class="md-sheet-label">选择缓存音质</p>
+            ${opts.map((q) => {
+                const est = estimateCacheBytes(pl, q);
+                const bits = [String(q.format || '').toUpperCase()];
+                if (q.bitrate) bits.push(`${q.bitrate}kbps`);
+                if (q.value === 'lossless' || q.value === 'hires') bits.push('无损');
+                if (est > 0) bits.push(`预计约 ${formatBytes(est)}`);
+                return `<button class="md-quality-option ${q.value === selected ? 'active' : ''}" type="button" data-act="pick-cache-quality" data-quality="${esc(q.value)}">
+                    <span class="md-quality-main">
+                        <span class="md-quality-name">${esc(q.label)}${q.vip ? '<i class="md-vip">VIP</i>' : ''}</span>
+                        <span class="md-quality-meta">${esc(bits.filter(Boolean).join(' · '))}</span>
+                    </span>
+                    <span class="md-quality-check">${icon('check', 13, 2.2)}</span>
+                </button>`;
+            }).join('')}
+            <div class="md-sheet-actions">
+                <button class="md-primary-btn md-sheet-confirm" type="button" data-act="start-cache" ${totalKeys <= 0 ? 'disabled' : ''}>${icon('download', 15)}<span>${remaining <= 0 ? `重新缓存整张歌单 · ${totalKeys} 首` : (remaining < totalKeys ? `开始缓存剩余 ${remaining} 首` : `开始缓存整张歌单 · ${totalKeys} 首`)}</span></button>
+            </div>
+            <p class="md-sheet-note">当前音质：${esc(qualityLabelOf(source, selected))} · 整单预计占用约 ${formatBytes(estimateCacheBytes(pl, selectedOption))} · VIP 曲目会自动匹配可用音质</p>
+        </div>`;
+    }
+    if (sheet.type === 'settings') {
+        const online = panel.serverStatus === 'online';
+        const hf = panel.health && panel.health.hotfix ? panel.health.hotfix : null;
+        const hfLabel = hf && hf.loaded ? `当前规则 ${hf.version || '已加载'}` : (hf && hf.error ? '规则文件有误，暂用内置规则' : '当前规则 内置');
+        const serverVersion = panel.health && panel.health.version ? panel.health.version : '2.4.0';
+        return `<div class="md-sheet" role="dialog" aria-modal="true" aria-label="musicdl 设置">
+            <div class="md-sheet-grip"></div>
+            <div class="md-sheet-head"><h3>musicdl 设置</h3><button class="md-icon-btn" data-act="close-sheet" aria-label="关闭">${icon('x', 18)}</button></div>
+            <div class="md-sheet-section" style="margin-top:4px">
+                <p class="md-sheet-label">各音源默认音质</p>
+                ${REMOTE_SOURCES.map((id) => {
+                    const cfg = sourceConfig(id);
+                    return `<div class="md-setting-row">
+                        <span class="md-setting-mark" style="--mark-color:${cfg.color}">${esc(cfg.mark)}</span>
+                        <div class="md-setting-main"><div class="md-setting-name">${esc(cfg.name)}</div><div class="md-setting-sub">${esc(qualityLabelOf(id, qualityFor(id)))}</div></div>
+                        <button class="md-setting-btn" data-act="open-quality-from-settings" data-source="${esc(id)}">更换</button>
+                    </div>`;
+                }).join('')}
+            </div>
+            <div class="md-sheet-section">
+                <p class="md-sheet-label">下载位置</p>
+                <div class="md-path-card" style="margin-top:0">
+                    ${icon('folder', 16)}
+                    <div class="md-path-text"><div class="md-path-value">${esc(panel.downloadDir || '正在读取…')}</div></div>
+                    <button class="md-row-btn" data-act="copy-path" aria-label="复制路径">${icon('copy', 15)}</button>
+                </div>
+            </div>
+            <div class="md-sheet-section">
+                <p class="md-sheet-label">本地音乐服务</p>
+                <div class="md-setting-row">
+                    <span class="md-setting-mark" style="--mark-color:${online ? '#8fe0ad' : '#ff8b80'}">${online ? '✓' : '…'}</span>
