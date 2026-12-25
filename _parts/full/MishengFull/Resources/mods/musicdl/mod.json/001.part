@@ -1,0 +1,107 @@
+{
+  "folium": 2,
+  "id": "musicdl",
+  "name": "musicdl · 在线音乐与缓存",
+  "version": "2.4.0",
+  "author": "Folia × musicdl",
+  "description": "把咪咕、酷我、QQ 音乐、酷狗、千千、网易云音乐的搜索、点播、音质选择、整张歌单缓存、离线播放与下载管理收进 Folia 的一个页面；可按音质整单缓存歌单并自动跳过已缓存曲目，缓存后的歌曲在 Folia 歌单里无网也能直接播放；音源逻辑按开源 Python musicdl 重构，设置页支持导入 zip 更新包热更新界面与音源规则，无需重装 APK。",
+  "client": "client.mjs",
+  "permissions": [
+    "net.fetch",
+    "playback.control",
+    "playback.queue",
+    "filesystem.data"
+  ],
+  "sources": [
+    {
+      "id": "migu",
+      "name": {
+        "zh-CN": "咪咕音乐 (musicdl)",
+        "en": "Migu (musicdl)"
+      },
+      "requires": [
+        "search@1",
+        "songs@1",
+        "playback.audio@1",
+        "lyrics@1"
+      ]
+    },
+    {
+      "id": "kuwo",
+      "name": {
+        "zh-CN": "酷我音乐 (musicdl)",
+        "en": "Kuwo (musicdl)"
+      },
+      "requires": [
+        "search@1",
+        "songs@1",
+        "playback.audio@1",
+        "lyrics@1"
+      ]
+    },
+    {
+      "id": "qq",
+      "name": {
+        "zh-CN": "QQ 音乐 (musicdl)",
+        "en": "QQ Music (musicdl)"
+      },
+      "requires": [
+        "search@1",
+        "songs@1",
+        "playback.audio@1",
+        "lyrics@1"
+      ]
+    },
+    {
+      "id": "netease",
+      "name": {
+        "zh-CN": "网易云音乐 (musicdl)",
+        "en": "NetEase Cloud (musicdl)"
+      },
+      "requires": [
+        "search@1",
+        "songs@1",
+        "playback.audio@1",
+        "lyrics@1"
+      ]
+    },
+    {
+      "id": "kugou",
+      "name": {
+        "zh-CN": "酷狗音乐 (musicdl)",
+        "en": "Kugou (musicdl)"
+      },
+      "requires": [
+        "search@1",
+        "songs@1",
+        "playback.audio@1",
+        "lyrics@1"
+      ]
+    },
+    {
+      "id": "qianqian",
+      "name": {
+        "zh-CN": "千千音乐 (musicdl)",
+        "en": "Qianqian (musicdl)"
+      },
+      "requires": [
+        "search@1",
+        "songs@1",
+        "playback.audio@1",
+        "lyrics@1"
+      ]
+    },
+    {
+      "id": "local",
+      "name": {
+        "zh-CN": "musicdl 已下载",
+        "en": "musicdl Downloads"
+      },
+      "requires": [
+        "songs@1",
+        "playback.audio@1",
+        "lyrics@1"
+      ]
+    }
+  ]
+}
