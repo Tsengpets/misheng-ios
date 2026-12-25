@@ -164,7 +164,7 @@ final class PlayerStore: ObservableObject {
         currentLyricIndex = -1
         playbackError = nil
         nowPlayingArtwork = nil
-        MPNowPlayingInfoCenter.defaultCenter().nowPlayingInfo = nil
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
     // MARK: - Search
@@ -520,7 +520,7 @@ final class PlayerStore: ObservableObject {
     private func updateNowPlaying() {
         lastNowPlayingPush = Date()
         guard let track = currentTrack else {
-            MPNowPlayingInfoCenter.defaultCenter().nowPlayingInfo = nil
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             return
         }
         var info: [String: Any] = [
@@ -537,7 +537,7 @@ final class PlayerStore: ObservableObject {
         if let art = nowPlayingArtwork {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: art.size) { _ in art }
         }
-        MPNowPlayingInfoCenter.defaultCenter().nowPlayingInfo = info
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 
     // MARK: - Audio session / remote commands
