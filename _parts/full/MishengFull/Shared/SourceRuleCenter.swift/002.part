@@ -1,0 +1,48 @@
+        lastMessage = nil
+        SourceRuleStore.shared.reset()
+        reload()
+        lastMessage = "已恢复内置规则"
+    }
+
+    // MARK: - 私有
+
+    private func reload() {
+        activeBundle = SourceRuleStore.shared.activeBundle()
+        activeVersion = activeBundle?.version ?? 0
+        history = SourceRuleStore.shared.history()
+    }
+
+    private func downloadData(from raw: String) async -> Data? {
+        let url: URL?
+        if raw.hasPrefix("file://") {
+            url = URL(string: raw)
+        } else if raw.hasPrefix("http://") || raw.hasPrefix("https://") {
+            url = URL(string: raw)
+        } else {
+            url = URL(fileURLWithPath: raw)
+        }
+        guard let url else {
+            lastError = "地址无效"
+            return nil
+        }
+
+        do {
+            if url.isFileURL {
+                return try Data(contentsOf: url)
+            }
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 15
+            let (data, response) = try await URLSession.shared.data(for: request)
+            if let http = response as? HTTPURLResponse {
+                guard http.statusCode == 200 else {
+                    lastError = "下载失败：服务器返回 \(http.statusCode)"
+                    return nil
+                }
+            }
+            return data
+        } catch {
+            lastError = "下载失败：\(error.localizedDescription)"
+            return nil
+        }
+    }
+}
