@@ -1,0 +1,38 @@
+name: Promote playlist-import
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/promote.yml'
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Cancel premature iOS build for promotion commit
+        run: |
+          set -e
+          for id in $(gh run list --workflow ios.yml --branch main --limit 10 --json databaseId,headSha --jq '.[] | select(.headSha == "'$GITHUB_SHA'") | .databaseId'); do
+            gh run cancel "$id" || true
+          done
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Merge playlist-import and remove temp workflow
+        run: |
+          set -e
+          git config user.name "github-actions"
+          git config user.email "github-actions@github.com"
+          git fetch origin playlist-import
+          git merge origin/playlist-import --no-edit
+          git rm -f .github/workflows/promote.yml
+          git commit -m "Promote playlist import and polling search (v1.1.0 build 4)"
+          git push origin HEAD:main
