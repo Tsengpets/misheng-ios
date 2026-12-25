@@ -1,0 +1,21 @@
+            var total = base
+            let mid = qqMid(candidate)
+            if !target.qqMid.isEmpty && !mid.isEmpty && mid == target.qqMid { total += 60 }
+            let p = priorityIndex(of: providerId(candidate), in: sourcePriority)
+            if total > bestScore || (total == bestScore && p < bestPriority) {
+                best = candidate
+                bestScore = total
+                bestPriority = p
+            }
+        }
+        return best
+    }
+
+    static func pickBest(candidates: [Track], target: TrackIdentity, sourcePriority: [String]) -> Track? {
+        pickBest(candidates, target: target, sourcePriority: sourcePriority,
+                 title: { $0.songName }, artists: { $0.singers }, album: { $0.album },
+                 durationSeconds: { $0.durationSeconds },
+                 providerId: { $0.providerId.isEmpty ? clientId(forShort: $0.source) : $0.providerId },
+                 qqMid: { $0.qqMid })
+    }
+}
