@@ -5,17 +5,17 @@
 - 应用名：觅声
 - Bundle ID：`top.izuna.misheng`
 - 最低系统：iOS 17.0（iPhone）
-- 版本：1.0.0 (1)
+- 版本：1.0.1 (2)
 - 产物：**未签名 IPA**（`Misheng.ipa`），供 BariStore / LiveContainer 等自签工具签名安装
 
 ## 后端要求
 
-- 电脑打开 Folia，自动拉起觅声后端（Python，默认端口 5000）。
+- 电脑打开 Folia，自动拉起觅声后端（Python，默认端口 5000），`/api/status` 需包含 `api_version`（2）与 `server_version`。
 - 觅声后端需要监听局域网，即 `app.py` 末尾 `MUSICDL_HOST` 默认为 `0.0.0.0`（可用环境变量覆盖）。
 - iPhone 与电脑连接同一 Wi-Fi；App 设置页默认服务器地址为 `http://192.168.1.8:5000`，可改成电脑当前的局域网 IP 或本机域名 / Tunnel 的 HTTPS 地址。
 - 电脑关机、休眠或手机离开同一 Wi-Fi 后无法播放。
 
-## 功能范围（v1.0.0）
+## 功能范围（v1.0.1）
 
 - 搜索：调用 `/api/search`（SSE），按音源实时流式返回结果
 - 音源开关：咪咕 / 网易云 / 酷我 / QQ（`/api/sources`）
@@ -25,6 +25,7 @@
 - 封面：`/api/cover/<token>`，同时写入锁屏封面
 - 音质切换：`/api/quality`（标准 / 高品 / 无损，后端按音源能力实际返回）
 - 设置：服务器地址保存与连接检测、使用说明
+- 后端热更新自愈：启动 / 回到前台时比对 `/api/status` 的 `boot_id` 与 `server_version`；电脑端重启或更新后端、旧 token 失效时自动按歌名与歌手重新搜索，并从当前进度续播（最多重试 2 次）
 
 未包含（依赖 Folia 桌面模组数据或登录态，不在本原生客户端范围）：下载管理、第三方歌单导入、QQ 日推 / 扫码登录、本地曲库融合。
 

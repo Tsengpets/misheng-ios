@@ -105,7 +105,7 @@ struct SettingsView: View {
                     .foregroundStyle(Theme.subtext)
             case .online(let bootId):
                 Circle().fill(Color.green).frame(width: 8, height: 8)
-                Text(bootId.isEmpty ? "已连接觅声后端" : "已连接 · 后端会话 \(String(bootId.prefix(8)))")
+                Text(onlineText(bootId: bootId))
                     .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                     .foregroundStyle(.green)
             case .offline(let msg):
@@ -124,6 +124,12 @@ struct SettingsView: View {
         }
     }
 
+    private func onlineText(bootId: String) -> String {
+        if bootId.isEmpty { return "已连接觅声后端" }
+        if store.backendVersion.isEmpty { return "已连接 · 后端会话 \(bootId.prefix(8))" }
+        return "已连接 · 后端 v\(store.backendVersion) · 会话 \(bootId.prefix(8))"
+    }
+
     private var usageSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("怎么用", systemImage: "list.number")
@@ -133,6 +139,7 @@ struct SettingsView: View {
             step("2", "确认 iPhone 和电脑连接在同一个 Wi-Fi")
             step("3", "上方状态显示「已连接」后，回到首页搜索并点击歌曲播放")
             step("4", "支持锁屏控制、后台播放、歌词同步和音质切换")
+            step("5", "电脑端重启或更新后端后，正在播放的歌曲会自动重新搜索并续播")
             Text("注意：后端运行在这台电脑上，电脑关机、休眠或离开同一 Wi-Fi 后将无法播放。")
                 .font(.system(size: 11.5, weight: .medium, design: .rounded))
                 .foregroundStyle(Theme.subtext.opacity(0.8))
@@ -161,9 +168,9 @@ struct SettingsView: View {
             Label("关于", systemImage: "info.circle")
                 .font(.system(size: 13, weight: .bold, design: .rounded))
                 .foregroundStyle(Theme.amber)
-            infoRow("应用", "觅声 for iOS 1.0.0（原生 SwiftUI）")
+            infoRow("应用", "觅声 for iOS 1.0.1（原生 SwiftUI）")
             infoRow("包标识", "top.izuna.misheng")
-            infoRow("后端接口", "觅声后端 /api（搜索、播放、歌词、封面、音质）")
+            infoRow("后端接口", "觅声后端 /api v2（搜索、播放、歌词、封面、音质、自动续播）")
             Text("当前版本聚焦原生搜索播放体验：不含下载管理、歌单导入和 QQ 日推（这些功能依赖 Folia 桌面模组的数据与登录态）。")
                 .font(.system(size: 11.5, weight: .medium, design: .rounded))
                 .foregroundStyle(Theme.subtext.opacity(0.8))

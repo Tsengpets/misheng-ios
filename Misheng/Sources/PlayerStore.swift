@@ -27,6 +27,7 @@ final class PlayerStore: ObservableObject {
         }
     }
     @Published var connection: ConnectionState = .unknown
+    @Published var backendVersion: String = ""
     @Published var sources: [SourceInfo] = []
     @Published var selectedSourceIDs: Set<String> = []
 
@@ -72,6 +73,12 @@ final class PlayerStore: ObservableObject {
     private var artworkTask: Task<Void, Never>?
     private var nowPlayingArtwork: UIImage?
     private var lastNowPlayingPush = Date.distantPast
+    private var lastBootID: String = ""
+    private var wantsToPlay: Bool = false
+    private var recoveryTask: Task<Void, Never>?
+    private var recoveryInFlight: Bool = false
+    private var recoveryAttempts: Int = 0
+    private var recoveryGeneration: Int = 0
 
     var baseURL: URL? { Self.normalize(baseURLString) }
 
@@ -109,8 +116,19 @@ final class PlayerStore: ObservableObject {
             do {
                 let status = try await self.api.status(base: base)
                 if Task.isCancelled { return }
+                var bootChanged = false
+                if let bid = status.bootId, !bid.isEmpty {
+                    if !self.lastBootID.isEmpty && self.lastBootID != bid && self.currentTrack != nil {
+                        bootChanged = true
+                    }
+                    self.lastBootID = bid
+                }
+                self.backendVersion = status.serverVersion ?? ""
                 self.connection = .online(status.bootId ?? "")
                 await self.loadSources()
+                if bootChanged && !Task.isCancelled {
+                    self.recoverCurrentTrack(reason: "电脑后端已重启，正在自动重新搜索续播…")
+                }
             } catch {
                 if Task.isCancelled { return }
                 self.connection = .offline(Self.describe(error))
@@ -143,6 +161,14 @@ final class PlayerStore: ObservableObject {
     private func resetForServerChange() {
         searchTask?.cancel()
         searchTask = nil
+        recoveryTask?.cancel()
+        recoveryTask = nil
+        recoveryInFlight = false
+        recoveryAttempts = 0
+        recoveryGeneration += 1
+        wantsToPlay = false
+        lastBootID = ""
+        backendVersion = ""
         isSearching = false
         activeSourceIDs = []
         tracks = []
@@ -269,6 +295,11 @@ final class PlayerStore: ObservableObject {
             return
         }
         configureAudioSession()
+        recoveryTask?.cancel()
+        recoveryTask = nil
+        recoveryInFlight = false
+        recoveryAttempts = 0
+        recoveryGeneration += 1
         currentTrack = track
         currentToken = track.token
         currentQualityLabel = track.qualityLabel.isEmpty
@@ -286,6 +317,7 @@ final class PlayerStore: ObservableObject {
     }
 
     private func stream(token: String, base: URL, startAt: Double, play shouldPlay: Bool) {
+        wantsToPlay = shouldPlay
         let url = base.appendingPathComponent("api/stream/\(token)")
         let item = AVPlayerItem(url: url)
         if player == nil {
@@ -300,6 +332,8 @@ final class PlayerStore: ObservableObject {
                 switch status {
                 case .readyToPlay:
                     self.playbackError = nil
+                    self.recoveryAttempts = 0
+                    self.recoveryInFlight = false
                     if startAt > 0.5 {
                         let target = CMTime(seconds: startAt, preferredTimescale: 600)
                         self.player?.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
@@ -311,6 +345,9 @@ final class PlayerStore: ObservableObject {
                     self.toastMessage("播放失败：\(msg)")
                     self.isBuffering = false
                     self.isPlaying = false
+                    if self.currentToken == token, self.canAttemptRecovery {
+                        self.recoverCurrentTrack(reason: "音频链接已失效，正在自动重新搜索续播…")
+                    }
                 default:
                     break
                 }
@@ -375,19 +412,22 @@ final class PlayerStore: ObservableObject {
         }
         if player.timeControlStatus == .paused {
             configureAudioSession()
+            wantsToPlay = true
             player.play()
         } else {
-            player.pause()
+            pause()
         }
     }
 
     func pause() {
+        wantsToPlay = false
         player?.pause()
     }
 
     private func resumeIfNeeded() {
         if let player, player.currentItem != nil {
             configureAudioSession()
+            wantsToPlay = true
             player.play()
         } else if let first = tracks.first {
             play(first)
@@ -435,6 +475,7 @@ final class PlayerStore: ObservableObject {
             play(tracks[idx + 1])
         } else {
             isPlaying = false
+            wantsToPlay = false
             player?.pause()
             updateNowPlaying()
         }
@@ -443,7 +484,7 @@ final class PlayerStore: ObservableObject {
     func changeQuality(_ quality: String) {
         guard let base = baseURL, let token = currentToken else { return }
         let position = currentTime
-        let wasPlaying = isPlaying || timeControlIsRunning
+        let wasPlaying = wantsToPlay || isPlaying || timeControlIsRunning
         toastMessage("正在切换音质…")
         Task { [weak self] in
             guard let self else { return }
@@ -458,7 +499,11 @@ final class PlayerStore: ObservableObject {
                 self.stream(token: newToken, base: base, startAt: position, play: wasPlaying)
                 self.updateNowPlaying()
             } catch {
-                self.toastMessage("音质切换失败：\(Self.describe(error))")
+                if let apiError = error as? APIError, case .badResponse(404) = apiError {
+                    self.recoverCurrentTrack(reason: "音频链接已失效，正在自动重新搜索续播…")
+                } else {
+                    self.toastMessage("音质切换失败：\(Self.describe(error))")
+                }
             }
         }
     }
@@ -562,6 +607,7 @@ final class PlayerStore: ObservableObject {
                         let opts = AVAudioSession.InterruptionOptions(rawValue: optRaw)
                         if opts.contains(.shouldResume) {
                             self.configureAudioSession()
+                            self.wantsToPlay = true
                             self.player?.play()
                         }
                     }
@@ -597,6 +643,103 @@ final class PlayerStore: ObservableObject {
             Task { @MainActor in self?.seek(to: pos.positionTime) }
             return .success
         }
+    }
+
+    private var canAttemptRecovery: Bool {
+        if case .offline = connection { return false }
+        return true
+    }
+
+    // MARK: - Auto recovery after backend restart / stale token
+
+    private func recoverCurrentTrack(reason: String) {
+        guard let base = baseURL, let target = currentTrack else { return }
+        guard !recoveryInFlight, recoveryTask == nil else { return }
+        guard recoveryAttempts < 2 else {
+            isBuffering = false
+            isPlaying = false
+            playbackError = "自动续播多次失败，请重新搜索。"
+            return
+        }
+        recoveryAttempts += 1
+        recoveryInFlight = true
+        recoveryGeneration += 1
+        let generation = recoveryGeneration
+        let resumeAt = currentTime
+        let targetToken = target.token
+        playbackError = nil
+        isBuffering = true
+        toastMessage(reason)
+
+        var srcs = sources.map { $0.id }.filter { selectedSourceIDs.contains($0) }
+        if srcs.isEmpty { srcs = sources.map { $0.id } }
+        if srcs.isEmpty { srcs = ["MiguMusicClient", "NeteaseMusicClient", "KuwoMusicClient", "QQMusicClient"] }
+        let keyword = "\(target.songName) \(target.singers)".trimmingCharacters(in: .whitespacesAndNewlines)
+
+        recoveryTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.recoveryGeneration == generation {
+                    self.recoveryInFlight = false
+                    self.recoveryTask = nil
+                }
+            }
+            var replacement: Track?
+            do {
+                let stream = self.api.search(base: base, keyword: keyword, sources: srcs)
+                for try await event in stream {
+                    if Task.isCancelled { return }
+                    if case .result(let candidate) = event, Self.matches(candidate, target: target) {
+                        replacement = candidate
+                        break
+                    }
+                }
+            } catch {
+                if Task.isCancelled { return }
+            }
+            if Task.isCancelled { return }
+            guard self.recoveryGeneration == generation, self.currentTrack?.token == targetToken else { return }
+            guard let replacement else {
+                self.isBuffering = false
+                self.isPlaying = false
+                self.playbackError = "后端已重启或链接失效，未能自动找到《\(target.songName)》的新链接，请重新搜索。"
+                self.toastMessage("自动续播失败，请重新搜索")
+                return
+            }
+            if let idx = self.tracks.firstIndex(where: { $0.token == targetToken }) {
+                self.tracks[idx] = replacement
+            }
+            self.currentTrack = replacement
+            self.currentToken = replacement.token
+            self.currentQualityLabel = replacement.qualityLabel.isEmpty
+                ? (replacement.lossless ? "无损" : replacement.ext.uppercased())
+                : replacement.qualityLabel
+            self.currentTime = resumeAt
+            self.playbackError = nil
+            self.loadLyrics(token: replacement.token, base: base)
+            self.loadArtwork(track: replacement, base: base)
+            self.stream(token: replacement.token, base: base, startAt: resumeAt, play: self.wantsToPlay)
+            self.updateNowPlaying()
+        }
+    }
+
+    private static func normalized(_ text: String) -> String {
+        String(text.lowercased().filter { !$0.isWhitespace && !$0.isPunctuation })
+    }
+
+    private static func matches(_ candidate: Track, target: Track) -> Bool {
+        let cn = normalized(candidate.songName)
+        let tn = normalized(target.songName)
+        guard !cn.isEmpty, cn == tn else { return false }
+        let ca = normalized(candidate.singers)
+        let ta = normalized(target.singers)
+        if ca.isEmpty || ta.isEmpty { return true }
+        if ca.contains(ta) || ta.contains(ca) { return true }
+        let separators = CharacterSet(charactersIn: "/、,&，;；")
+        let parts = target.singers.components(separatedBy: separators)
+            .map { normalized($0) }
+            .filter { !$0.isEmpty }
+        return parts.contains { ca.contains($0) }
     }
 
     // MARK: - Misc

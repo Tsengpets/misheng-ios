@@ -70,10 +70,14 @@ struct SourceInfo: Decodable, Identifiable, Hashable {
 struct StatusResult: Decodable {
     let ok: Bool?
     let bootId: String?
+    let apiVersion: Int?
+    let serverVersion: String?
 
     enum CodingKeys: String, CodingKey {
         case ok
         case bootId = "boot_id"
+        case apiVersion = "api_version"
+        case serverVersion = "server_version"
     }
 }
 
