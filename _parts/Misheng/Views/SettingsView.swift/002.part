@@ -1,0 +1,19 @@
+.padding(.top, 2)
+.fixedSize(horizontal: false, vertical: true)
+}
+.padding(16)
+.glassCard(cornerRadius: 22)
+}
+private func infoRow(_ key: String, _ value: String) -> some View {
+HStack(alignment: .top, spacing: 8) {
+Text(key)
+.font(.system(size: 12, weight: .semibold, design: .rounded))
+.foregroundStyle(Theme.subtext)
+.frame(width: 58, alignment: .leading)
+Text(value)
+.font(.system(size: 12, weight: .medium, design: .rounded))
+.foregroundStyle(Theme.text.opacity(0.9))
+.fixedSize(horizontal: false, vertical: true)
+}
+}
+}
