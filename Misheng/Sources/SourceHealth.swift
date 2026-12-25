@@ -51,7 +51,7 @@ final class SourceHealthCenter: @unchecked Sendable {
     ]
 
     private static let priorityKey = "misheng.source.priority.v1"
-    private static let healthKey = "mis.source.health.v1"
+    private static let healthKey = "misheng.source.health.v1"
 
     private let lock = NSLock()
     private let defaults: UserDefaults
