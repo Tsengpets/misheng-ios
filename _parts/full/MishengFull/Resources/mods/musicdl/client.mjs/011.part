@@ -1,0 +1,151 @@
+            ${task.status === 'error' ? `<div class="md-task-error">${esc(task.error || '下载失败，请重试')}</div>` : ''}
+            <div class="md-task-meta">${esc(taskMetaText(task))}</div>
+        </div>
+        <div class="md-task-actions">${actions}</div>
+    </div>`;
+}
+
+function libraryCardHtml(item) {
+    const confirming = panel.confirmDeleteId === item.id;
+    const deleting = panel.deleteBusyId === item.id;
+    const playKey = `local|local:${item.id}`;
+    const busy = panel.playBusyKey === playKey;
+    return `<div class="md-lib-item" data-lib-id="${esc(item.id)}">
+        ${coverHtml(item.cover, 'md-cover-sm')}
+        <div class="md-lib-main">
+            <div class="md-lib-title">${esc(item.title || '未知歌曲')}</div>
+            <div class="md-lib-sub">${esc(item.artist || '未知歌手')}${item.album ? `<span class="md-dot">·</span>${esc(item.album)}` : ''}</div>
+            <div class="md-lib-tags">
+                <span class="md-lib-tag">${esc(item.qualityLabel || '已下载')}</span>
+                <span class="md-lib-tag">${esc(String(item.ext || '').toUpperCase() || 'AUDIO')}</span>
+                <span class="md-lib-tag">${formatBytes(item.size)}</span>
+            </div>
+        </div>
+        <div class="md-lib-actions">
+            <button class="md-row-btn md-play-btn ${busy ? 'is-busy' : ''}" data-act="play-local" data-lib-id="${esc(item.id)}" data-play-key="${esc(playKey)}" aria-label="播放">${busy ? spinnerSvg(15) : icon('play', 15)}</button>
+            <button class="md-row-btn" data-act="share-local" data-lib-id="${esc(item.id)}" aria-label="分享或导出">${icon('share', 16)}</button>
+            <button class="md-row-btn md-danger ${confirming ? 'is-confirm' : ''}" data-act="delete-local" data-lib-id="${esc(item.id)}" aria-label="删除" ${deleting ? 'disabled' : ''}>${deleting ? spinnerSvg(14) : (confirming ? '确认删除' : icon('trash', 16))}</button>
+        </div>
+    </div>`;
+}
+
+function downloadsSignature() {
+    const tasksSig = panel.tasks.map((task) => `${task.id}:${task.status}`).join(',');
+    const libSig = panel.library.slice(0, panel.libraryLimit).map((item) => item.id).join(',');
+    return `${tasksSig}|${libSig}|${panel.library.length}|${panel.libraryLimit}|${panel.confirmDeleteId}|${panel.deleteBusyId || ''}`;
+}
+
+function renderDownloadsBody() {
+    if (!panel.mounted) return;
+    const body = panel.refs.downloadsBody;
+    if (!body) return;
+    const queueAll = panel.tasks.filter((task) => ['queued', 'downloading', 'error', 'canceled'].includes(task.status));
+    const rank = (task) => (task.status === 'downloading' ? 0 : (task.status === 'error' ? 1 : (task.status === 'queued' ? 2 : 3)));
+    const queue = [...queueAll].sort((a, b) => rank(a) - rank(b)).slice(0, 80);
+    let html = '';
+    if (queue.length) {
+        html += `<div class="md-section-head"><h3>下载队列</h3><span>${queueAll.length} 项</span></div><div>${queue.map(taskCardHtml).join('')}</div>`;
+        if (queueAll.length > queue.length) {
+            html += `<div class="md-cache-now" style="text-align:center;padding:5px 0 2px">当前显示前 ${queue.length} 项，其余 ${queueAll.length - queue.length} 项会在后台继续下载</div>`;
+        }
+    }
+    html += `<div class="md-section-head"><h3>已下载到本机</h3><span>${panel.library.length} 首</span></div>`;
+    if (panel.library.length) {
+        const shown = panel.library.slice(0, panel.libraryLimit);
+        html += `<div>${shown.map(libraryCardHtml).join('')}</div>`;
+        if (panel.library.length > shown.length) {
+            html += `<div style="display:flex;justify-content:center;margin-top:10px"><button class="md-secondary-btn" type="button" data-act="show-more-library">${icon('chevronDown', 14)}<span>显示更多 · 还有 ${panel.library.length - shown.length} 首</span></button></div>`;
+        }
+    } else {
+        html += `<div class="md-empty" style="padding:28px 12px 20px">
+            <div class="md-empty-icon">${icon('download', 22)}</div>
+            <h3>还没有下载的歌曲</h3>
+            <p>去搜索页挑一首喜欢的歌，或者到歌单页选好音质，整张歌单也能一键缓存到这里。</p>
+            <button class="md-retry-btn" data-act="goto-search">${icon('search', 14)}<span>去搜索</span></button>
+        </div>`;
+    }
+    body.innerHTML = html;
+    panel.downloadsSig = downloadsSignature();
+}
+
+function updateDownloadsView() {
+    if (!panel.mounted) return;
+    if (panel.downloadsSig !== downloadsSignature()) {
+        renderDownloadsBody();
+        return;
+    }
+    const body = panel.refs.downloadsBody;
+    if (!body) return;
+    const byId = new Map(panel.tasks.map((task) => [task.id, task]));
+    body.querySelectorAll('[data-task-id]').forEach((card) => {
+        const task = byId.get(card.dataset.taskId);
+        if (!task) return;
+        const pct = Math.round(Math.max(0, Math.min(1, Number(task.progress) || 0)) * 100);
+        const pctEl = card.querySelector('.md-task-pct');
+        if (pctEl) pctEl.textContent = taskStatusShort(task);
+        const bar = card.querySelector('.md-progress i');
+        if (bar) bar.style.width = `${Math.max(3, pct)}%`;
+        const meta = card.querySelector('.md-task-meta');
+        if (meta) meta.textContent = taskMetaText(task);
+        const err = card.querySelector('.md-task-error');
+        if (err) err.textContent = task.error || '';
+    });
+}
+
+function renderDownloadBadge() {
+    if (!panel.mounted || !panel.refs.dlBadge) return;
+    const active = panel.tasks.filter((task) => task.status === 'queued' || task.status === 'downloading').length;
+    panel.refs.dlBadge.hidden = active <= 0;
+    panel.refs.dlBadge.textContent = active > 99 ? '99+' : String(active);
+}
+
+function renderPathCard() {
+    if (!panel.mounted || !panel.refs.pathValue) return;
+    panel.refs.pathValue.textContent = panel.downloadDir || '尚未读取到下载路径';
+}
+
+function renderPlaylistResult() {
+    if (!panel.mounted) return;
+    const box = panel.refs.playlistResult;
+    const btn = panel.refs.parseBtn;
+    if (btn) {
+        btn.disabled = panel.playlistLoading;
+        btn.innerHTML = panel.playlistLoading
+            ? `${spinnerSvg(15)}<span>解析中…</span>`
+            : `${icon('sparkles', 16)}<span>解析歌单</span>`;
+    }
+    if (!box) return;
+    if (panel.playlistLoading) {
+        box.innerHTML = `<div class="md-playlist-card">
+            <div class="md-skeleton" style="height:66px"></div>
+            <div class="md-skeleton" style="height:58px;margin-top:8px"></div>
+            <div class="md-skeleton" style="height:58px;margin-top:8px"></div>
+        </div>`;
+        updateCacheJobView(true);
+        return;
+    }
+    if (panel.playlistError) {
+        box.innerHTML = `<div class="md-error-note">${icon('alert', 15)}<span>${esc(panel.playlistError)}</span></div>`;
+        updateCacheJobView(true);
+        return;
+    }
+    if (!panel.playlist) {
+        box.innerHTML = '<div class="md-playlist-empty">解析后的歌单会出现在这里，可以一键播放、导入 Folia，也可以选择音质把整张歌单缓存到本机。</div>';
+        updateCacheJobView(true);
+        return;
+    }
+    const pl = panel.playlist;
+    const tracks = pl.tracks || [];
+    const shown = panel.playlistExpanded ? tracks : tracks.slice(0, 20);
+    const meta = SOURCE_META[pl.source] || SOURCE_META.migu;
+    box.innerHTML = `<div class="md-playlist-card">
+        <div class="md-playlist-head">
+            ${coverHtml(tracks[0] ? tracks[0].cover : '', 'md-playlist-cover')}
+            <div class="md-playlist-meta">
+                <h3 class="md-playlist-name">${esc(pl.name || '导入的歌单')}</h3>
+                <div class="md-playlist-sub">${esc(meta.name)}${pl.creator && pl.creator !== meta.name && pl.creator !== meta.short ? ` · ${esc(pl.creator)}` : ''} · ${tracks.length} 首</div>
+            </div>
+        </div>
+        <div class="md-playlist-actions">
+            <button class="md-primary-btn" data-act="play-playlist">${icon('play', 14)}<span>全部播放${tracks.length > 50 ? '（前 50 首）' : ''}</span></button>
+            <button class="md-secondary-btn md-cache-action" data-act="open-cache">${icon('cloudDown', 14)}<span data-cache-btn-label>${esc(cacheActionLabel(pl))}</span></button>
