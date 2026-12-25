@@ -1,0 +1,62 @@
+== 编译 ==
+工具链: /home/user/swift-toolchain/usr/bin/swiftc
+Swift version 6.0.3 (swift-6.0.3-RELEASE)
+Target: x86_64-unknown-linux-gnu
+== 运行 ==
+== normalize ==
+PASS  normalize 中文不变形
+PASS  normalize 去空白与标点
+PASS  normalize 小写+去空格
+PASS  normalize 全角仅小写化（不做全角→ASCII 折叠）
+PASS  normalize 去破折号符号
+== splitArtists / artistTokens ==
+PASS  splitArtists 斜杠
+PASS  splitArtists 多分隔符
+PASS  splitArtists feat. 现状（次名残留句点）
+PASS  splitArtists feat 空格形式
+PASS  splitArtists ft/with
+PASS  artistTokens 命中曾雪雅
+PASS  artistTokens 丢弃未知艺人
+PASS  isUnknownArtist
+== durationVerdict ==
+PASS  时长一致 ok
+PASS  差 5s 在边界内 ok
+PASS  差 10s 超 3%/5s mismatch
+PASS  319s vs 177s mismatch
+PASS  目标 0 时长 unknown
+PASS  候选 0 时长 unknown
+== 烂情歌 错配回归 ==
+PASS  pickBest 返回曾雪雅（唯一严格匹配）
+PASS  曾雪雅 score 非 nil
+PASS  暴躁的兔子 score==nil（不同歌手）
+PASS  车乾豪 score==nil（不同歌手+时长）
+PASS  纪佳松 score==nil（不同歌手）
+PASS  大鹏 score==nil（不同歌手）
+PASS  曾雪雅分数高于其它可匹配项
+== 同名同歌手时长差过大 ==
+PASS  同名同歌手 31 vs 177 → nil
+== 目标无歌手 ==
+PASS  无歌手目标：同名时长接近 → 匹配
+PASS  无歌手目标：同名时长不符 → nil
+PASS  无歌手目标：候选缺时长 → 保守拒绝 nil
+== pickBest 优先级 / qqMid 加分 ==
+PASS  qqMid 一致候选凭 +60 加分胜出
+PASS  同分 tie-break：QQ 优先
+PASS  同分 tie-break：调换优先级后咪咕优先
+PASS  shortLabel QQ
+PASS  shortLabel 咪咕
+PASS  shortLabel 酷我
+PASS  shortLabel 网易云
+PASS  clientId qq 往返
+== SearchGrouper ==
+PASS  分组：曾雪雅两条合并，车乾豪独立成组
+PASS  存在曾雪雅分组
+PASS  曾雪雅组 variants 数 == 输入同组数
+PASS  组内 primary 遵循音源优先级（QQ 在前）
+PASS  车乾豪未被并入曾雪雅组
+PASS  summary 行数/总数正确
+PASS  空输入分组为空
+PASS  空 summary 为 0/0
+-----
+RESULT: PASS=46 FAIL=0
+ALL PASS

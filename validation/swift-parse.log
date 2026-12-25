@@ -1,0 +1,48 @@
+== Swift parse 语法校验 ==
+时间: 2026-12-26 03:40:18 +08
+工具链: /home/user/swift-toolchain/usr/bin/swiftc
+Swift version 6.0.3 (swift-6.0.3-RELEASE)
+Target: x86_64-unknown-linux-gnu
+
+## 目录 Misheng/Sources
+OK    Misheng/Sources/APIClient.swift
+OK    Misheng/Sources/App.swift
+OK    Misheng/Sources/DownloadStore.swift
+OK    Misheng/Sources/FoundationCompat.swift
+OK    Misheng/Sources/KuwoDES.swift
+OK    Misheng/Sources/LocalBackend.swift
+OK    Misheng/Sources/LocalFileLibrary.swift
+OK    Misheng/Sources/LocalProxyServer.swift
+OK    Misheng/Sources/Lyrics.swift
+OK    Misheng/Sources/Models.swift
+OK    Misheng/Sources/PlayerStore.swift
+OK    Misheng/Sources/PlaylistLibrary.swift
+OK    Misheng/Sources/PlaylistTools.swift
+OK    Misheng/Sources/QQDailyService.swift
+OK    Misheng/Sources/SearchGrouper.swift
+OK    Misheng/Sources/SourceHealth.swift
+OK    Misheng/Sources/SourceRuleCenter.swift
+OK    Misheng/Sources/SyncStore.swift
+OK    Misheng/Sources/Theme.swift
+OK    Misheng/Sources/TrackMatcher.swift
+OK    Misheng/Sources/TrackResolver.swift
+
+## 目录 Misheng/Views
+OK    Misheng/Views/DownloadsView.swift
+OK    Misheng/Views/FoliaStageView.swift
+OK    Misheng/Views/LocalFilesView.swift
+OK    Misheng/Views/MiniPlayerView.swift
+OK    Misheng/Views/NowPlayingView.swift
+OK    Misheng/Views/PlaylistImportView.swift
+OK    Misheng/Views/PlaylistToolsView.swift
+OK    Misheng/Views/QQDailyView.swift
+OK    Misheng/Views/RootView.swift
+OK    Misheng/Views/SearchResultRow.swift
+OK    Misheng/Views/SettingsView.swift
+OK    Misheng/Views/SourceHealthView.swift
+OK    Misheng/Views/SourceUpdateView.swift
+OK    Misheng/Views/SyncView.swift
+OK    Misheng/Views/TrackRow.swift
+
+== 汇总 ==
+OK=36 FAIL=0 SKIP=0
