@@ -1,0 +1,161 @@
+    localAudioServerPort: function () { return nativeCall('localAudioServerPort'); },
+    registerRemoteAudio: function (opts) { return nativeCall('registerRemoteAudio', opts); },
+
+    // Cookie
+    cookiesGetAll: function (opts) { return nativeCall('cookiesGetAll', opts); },
+    cookiesGetBatch: function (opts) { return nativeCall('cookiesGetBatch', opts); },
+    cookiesGet: function (opts) { return nativeCall('cookiesGet', opts); },
+    cookiesSet: function (opts) { return nativeCall('cookiesSet', opts); },
+    cookiesRemove: function (opts) { return nativeCall('cookiesRemove', opts); },
+    cookiesRemoveBatch: function (opts) { return nativeCall('cookiesRemoveBatch', opts); },
+
+    // 本地曲库（MVP 空实现）
+    scanLocalAudio: function () { return Promise.resolve({ tracks: [] }); },
+    pickAudioFiles: function () { return Promise.resolve({ tracks: [] }); },
+    pickAudioFolder: function () { return Promise.resolve({ tracks: [] }); },
+    deleteImportedAudio: function () { return Promise.resolve({ deleted: [], failed: [] }); },
+    copyLocalAudio: function () { return Promise.resolve({ copied: false }); },
+    requestAllFilesAccess: function () { return Promise.resolve({ granted: false }); },
+
+    // 播放状态 / 后台媒体控制
+    updatePlaybackState: function (opts) { return nativeCall('updatePlaybackState', opts); },
+    clearPlaybackState: function () { return nativeCall('clearPlaybackState'); },
+    addListener: function (event, cb) {
+      if (event === 'mediaAction' && typeof cb === 'function') mediaListeners.push(cb);
+      return { remove: function () {
+        var idx = mediaListeners.indexOf(cb);
+        if (idx >= 0) mediaListeners.splice(idx, 1);
+      } };
+    },
+
+    // 文件选择 / 导出 / 分享
+    pickFile: function (opts) { return nativeCall('pickFile', opts); },
+    saveTextFile: function (opts) { return nativeCall('saveTextFile', opts); },
+    shareTextFile: function (opts) { return nativeCall('shareTextFile', opts); },
+
+    // P2 占位（统一 generic ok，避免 Promise 悬挂）
+    exitApp: function () { return Promise.resolve({}); },
+    moveTaskToBack: function () { return Promise.resolve({}); },
+    setKeepScreenOn: function (opts) { return Promise.resolve({ enabled: !!(opts && opts.enabled) }); },
+    getPhoneFitLayout: function () { return Promise.resolve({ enabled: false, orientation: null }); },
+    setPhoneFitLayout: function (opts) { return Promise.resolve({ enabled: !!(opts && opts.enabled), orientation: (opts && opts.orientation) || null }); },
+    setAdaptiveLayout: function (opts) { return Promise.resolve({ enabled: !!(opts && opts.enabled) }); },
+    getAdaptiveLayout: function () { return Promise.resolve({ enabled: false }); },
+    getDisplayCutout: function () { return Promise.resolve({}); },
+    setDisplayFrameRate: function () { return Promise.resolve({}); },
+    getDisplayFrameRateInfo: function () { return Promise.resolve({}); },
+    getDisplayFrameRateJournal: function () { return Promise.resolve({}); },
+    sampleDisplayFrameRate: function () { return Promise.resolve({}); },
+    getCrashDiagnostics: function () { return Promise.resolve({ history: [], heartbeat: null, previousHeartbeat: null, serviceHeartbeat: null, previousServiceHeartbeat: null }); },
+    recordRuntimeDiagnostic: function () { return Promise.resolve({}); },
+    clearCrashDiagnostics: function () { return Promise.resolve({}); },
+    recordPlaybackHeartbeat: function () { return Promise.resolve({}); },
+    getPlaybackDiagnostics: function () { return Promise.resolve({}); },
+    deleteDiagnosticFiles: function () { return Promise.resolve({ deleted: 0 }); },
+    getAppVersion: function () { return Promise.resolve({ version: '1.3.0', versionCode: 1 }); },
+    spotifyStartLogin: function () { return Promise.resolve({}); },
+    spotifyCancelLogin: function () { return Promise.resolve({}); },
+    spotifyLoginStatus: function () { return Promise.resolve({ loggedIn: false }); },
+    spotifyAccessToken: function () { return Promise.resolve({ token: null }); },
+    spotifyLogout: function () { return Promise.resolve({}); },
+    spotifyRequest: function () { return Promise.resolve({}); },
+  };
+
+  // Swift → Web 媒体动作入口：addListener 注册的回调在这里被触发。
+  window.__foliaDispatchMediaAction = function (action, position) {
+    var detail = { action: action };
+    if (position != null) detail.position = position;
+    mediaListeners.forEach(function (cb) {
+      try { cb({ action: action, detail: detail }); } catch (e) { /* 单回调异常不影响其余 */ }
+    });
+  };
+
+  // ---------------------------------------------------------------------------
+  // FoliaMods 插件
+  // ---------------------------------------------------------------------------
+
+  var FoliaMods = {
+    list: function () { return nativeCall('foliaModsList'); },
+    importZip: function () { return Promise.resolve({ imported: null, canceled: true }); },
+    remove: function () { return Promise.resolve({ deleted: false }); },
+    setEnabled: function (opts) { return Promise.resolve({ enabled: !!(opts && opts.enabled) }); },
+    dispose: function () { return Promise.resolve({}); },
+    readFile: function () { return Promise.resolve({ content: null }); },
+    installZipFromBase64: function () { return Promise.resolve({ ok: false }); },
+  };
+
+  // ---------------------------------------------------------------------------
+  // FoliaMusicdlNative（非 Capacitor 全局接口，@JavascriptInterface 同形）
+  // ---------------------------------------------------------------------------
+
+  var FoliaMusicdlNative = {
+    ensureServer: function () {
+      nativeCall('ensureServer').catch(function () {});
+      return '正在启动本地音乐服务';
+    },
+    importUpdatePackage: function () { return 'UNSUPPORTED'; },
+    getUpdateImportStatus: function () { return 'CANCELED'; },
+    shareFile: function (path) {
+      nativeCall('shareFile', { path: path }).catch(function () {});
+      return 'ok';
+    },
+  };
+
+  // ---------------------------------------------------------------------------
+  // CapacitorHttp 复用 httpRequest 出口；响应 data 按文本返回（JSON 尝试解析）
+  // ---------------------------------------------------------------------------
+
+  function capacitorHttpRequest(opts) {
+    return nativeCall('httpRequest', {
+      url: opts.url,
+      method: opts.method || 'GET',
+      headers: opts.headers || {},
+      bodyText: opts.data != null ? JSON.stringify(opts.data) : '',
+      timeoutMs: opts.readTimeout || opts.connectTimeout || 15000,
+    }).then(function (resp) {
+      var text = decodeText(resp.bodyBase64);
+      var data = text;
+      try { data = JSON.parse(text); } catch (e) { /* 保持文本 */ }
+      return { status: resp.status, data: data, headers: resp.headers || [] };
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 未注册插件兜底 Proxy：方法调用返回 Promise.resolve({})，绝不悬挂
+  // ---------------------------------------------------------------------------
+
+  function makeNoopPlugin() {
+    var methods = {};
+    return new Proxy({}, {
+      get: function (_target, prop) {
+        if (prop === 'addListener' || prop === 'removeListener') {
+          return function () { return { remove: function () {} }; };
+        }
+        if (typeof prop === 'string') {
+          if (!methods[prop]) methods[prop] = function () { return Promise.resolve({}); };
+          return methods[prop];
+        }
+        return undefined;
+      },
+    });
+  }
+
+  var Plugins = {
+    FoliaNative: FoliaNative,
+    FoliaMods: FoliaMods,
+    FoliaNode: FoliaNode,
+  };
+
+  function registerPlugin(name) {
+    return Plugins[name] || makeNoopPlugin(name);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 兼容打包进 bundle 的 @capacitor/core：
+  // core 初始化时会在已有 Capacitor 对象上覆写 getPlatform/isNativePlatform/registerPlugin，
+  // 平台判定依据 win.androidBridge / win.webkit.messageHandlers.bridge（见 core getPlatformId）。
+  // 这里置位 androidBridge 让 core 判定为 android；并提供 nativePromise/nativeCallback 与
+  // PluginHeaders，使 registerPlugin('FoliaMods'/'FoliaNode') 的代理方法回落到我方桥。
+  // ---------------------------------------------------------------------------
+
+  function nodeStorageKey(modId, kind) {
